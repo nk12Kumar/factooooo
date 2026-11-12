@@ -5,6 +5,7 @@ import { probeSqlite, type SqliteProbe } from './db/probe'
 import { getDb } from './db/database'
 import { getSummary, getSchedule, getAssets, getHistory, completePlan } from './db/maintenance'
 import { resetDemoData } from './db/seed'
+import { answerGuideQuery, GUIDE_SUGGESTIONS } from './db/guides'
 import { runSelfTest } from './selftest'
 
 const isDev = !app.isPackaged
@@ -91,6 +92,11 @@ function registerIpc() {
     resetDemoData(db())
     return { ok: true }
   })
+
+  ipcMain.handle('assistant:search', (_e, query: string, assetTag?: string) =>
+    answerGuideQuery(db(), String(query ?? ''), assetTag || undefined)
+  )
+  ipcMain.handle('assistant:suggestions', () => GUIDE_SUGGESTIONS)
 
   ipcMain.handle('system:info', () => systemInfo())
   ipcMain.handle('system:reprobe', async () => {
