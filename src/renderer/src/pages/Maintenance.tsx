@@ -42,6 +42,9 @@ function relative(days: number): string {
   return `in ${days} days`
 }
 
+const fmtNum = (n: number): string => n.toLocaleString('en-GB')
+const unitLabel = (unit: string | null): string => (unit === 'cycles' ? 'cyc' : 'h')
+
 const PRIORITY_COLOR: Record<string, string> = {
   critical: 'bg-danger',
   high: 'bg-amber',
@@ -154,24 +157,32 @@ function Kpi({
   )
 }
 
-function StateChip({ state, days }: { state: ScheduleRow['state']; days: number }) {
-  if (state === 'overdue') {
+function StateChip({ row }: { row: ScheduleRow }) {
+  // Usage-based plans are counted in meter units, calendar plans in days.
+  const label =
+    row.trigger === 'meter' && row.meterRemaining !== null
+      ? row.meterRemaining <= 0
+        ? `${fmtNum(Math.abs(Math.round(row.meterRemaining)))} ${unitLabel(row.meterUnit)} OVER`
+        : `${fmtNum(Math.round(row.meterRemaining))} ${unitLabel(row.meterUnit)} LEFT`
+      : relative(row.daysUntil).toUpperCase()
+
+  if (row.state === 'overdue') {
     return (
       <span className="num rounded border border-danger/30 bg-danger/10 px-1.5 py-[2px] text-[9.5px] font-semibold tracking-wide text-danger">
-        {relative(days).toUpperCase()}
+        {label}
       </span>
     )
   }
-  if (state === 'due-soon') {
+  if (row.state === 'due-soon') {
     return (
       <span className="num rounded border border-amber/30 bg-amber/10 px-1.5 py-[2px] text-[9.5px] font-semibold tracking-wide text-amber">
-        {relative(days).toUpperCase()}
+        {label}
       </span>
     )
   }
   return (
     <span className="num rounded border border-line bg-white/[0.02] px-1.5 py-[2px] text-[9.5px] font-medium tracking-wide text-ink-mute">
-      {relative(days).toUpperCase()}
+      {label}
     </span>
   )
 }
@@ -191,30 +202,53 @@ function SchedRowView({
     <div
       data-plan-id={row.planId}
       data-state={row.state}
+      data-trigger={row.trigger}
       data-asset={row.assetTag}
       className="group relative grid grid-cols-[3px_86px_1fr_auto] items-center gap-3 border-b border-line/60 px-3 py-2.5 transition-colors last:border-b-0 hover:bg-white/[0.018]"
     >
       <span className={`h-9 w-[3px] rounded-full ${bar}`} />
 
-      <div className="min-w-0">
-        <div className="num text-[12px] font-medium text-ink">{fmtShort(row.nextDue)}</div>
-        <div className="mt-[2px] flex items-center gap-1">
-          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${PRIORITY_COLOR[row.priority] ?? 'bg-ink-mute'}`} />
-          <span className="num truncate text-[9.5px] uppercase tracking-wide text-ink-mute">{row.priority}</span>
+      {row.trigger === 'meter' ? (
+        <div className="min-w-0">
+          <div className="num text-[11px] leading-tight text-ink">{fmtNum(Math.round(row.meterCurrent ?? 0))}</div>
+          <div className="num mt-[1px] text-[9px] uppercase tracking-wide text-ink-mute">
+            {unitLabel(row.meterUnit)} run
+          </div>
+          <div className="mt-1.5 h-[3px] w-full overflow-hidden rounded-full bg-line">
+            <div
+              className={`h-full rounded-full ${
+                row.state === 'overdue' ? 'bg-danger' : row.state === 'due-soon' ? 'bg-amber' : 'bg-teal/70'
+              }`}
+              style={{ width: `${Math.max(3, Math.round((row.meterPct ?? 0) * 100))}%` }}
+            />
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="min-w-0">
+          <div className="num text-[12px] font-medium text-ink">{fmtShort(row.nextDue)}</div>
+          <div className="mt-[2px] flex items-center gap-1">
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${PRIORITY_COLOR[row.priority] ?? 'bg-ink-mute'}`} />
+            <span className="num truncate text-[9.5px] uppercase tracking-wide text-ink-mute">{row.priority}</span>
+          </div>
+        </div>
+      )}
 
       <div className="min-w-0">
         <div className="flex items-baseline gap-2">
+          <span className={`h-1.5 w-1.5 shrink-0 translate-y-[-1px] rounded-full ${PRIORITY_COLOR[row.priority] ?? 'bg-ink-mute'}`} />
           <span className="num shrink-0 text-[10.5px] font-semibold tracking-wide text-teal/90">{row.assetTag}</span>
           <span className="truncate text-[11px] text-ink-mute">{row.assetName}</span>
         </div>
         <div className="mt-[3px] flex items-center gap-2">
           <span className="truncate text-[12.5px] text-ink">{row.title}</span>
-          <StateChip state={row.state} days={row.daysUntil} />
+          <StateChip row={row} />
         </div>
         <div className="num mt-[3px] truncate text-[10px] text-ink-mute/80">
-          {row.taskCode} · every {row.intervalDays} d · {row.estHours} h · {row.assignedTo}
+          {row.taskCode} ·{' '}
+          {row.trigger === 'meter'
+            ? `every ${fmtNum(row.meterInterval ?? 0)} ${unitLabel(row.meterUnit)}`
+            : `every ${row.intervalDays} d`}{' '}
+          · {row.estHours} h · {row.assignedTo}
           {row.notes ? ` · ${row.notes}` : ''}
         </div>
       </div>
@@ -476,7 +510,12 @@ export default function Maintenance() {
                 className="grid grid-cols-[90px_1fr_150px_90px_70px_120px_110px] items-center gap-3 border-b border-line/50 px-4 py-2.5 last:border-b-0 hover:bg-white/[0.018]"
               >
                 <span className="num text-[11.5px] font-semibold tracking-wide text-teal/90">{a.tag}</span>
-                <span className="truncate text-[12px] text-ink">{a.name}</span>
+                <div className="min-w-0">
+                  <div className="truncate text-[12px] text-ink">{a.name}</div>
+                  <div className="num mt-[1px] truncate text-[9.5px] text-ink-mute">
+                    {fmtNum(a.runtimeHours)} h{a.cycleCount > 0 ? ` · ${fmtNum(a.cycleCount)} cyc` : ''}
+                  </div>
+                </div>
                 <span className="truncate text-[11px] text-ink-dim">{a.line}</span>
                 <span className="flex items-center gap-1.5 text-[11px] text-ink-dim">
                   <span className={`h-1.5 w-1.5 rounded-full ${PRIORITY_COLOR[a.criticality] ?? 'bg-ink-mute'}`} />
