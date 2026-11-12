@@ -30,20 +30,32 @@ visible in the sidebar but **disabled**, parked until the maintenance workflow i
 ## Data model
 
 ```
-assets               id, tag, name, line, criticality, commissioned, source
-pm_plans             id, asset_id, title, task_code, interval_days, est_hours,
-                     assigned_to, priority, last_done, next_due, notes, source
+assets               id, tag, name, line, criticality, commissioned,
+                     runtime_hours, cycle_count, source
+pm_plans             id, asset_id, title, task_code, trigger_type, interval_days,
+                     meter_unit, meter_interval, meter_last,
+                     est_hours, assigned_to, priority, last_done, next_due, notes, source
 maintenance_history  id, plan_id, asset_id, completed_at, due_at, completed_by,
                      hours, on_time, notes, source
 ```
 
-Status is **derived**, never stored: `next_due` compared with today gives overdue / due-soon /
-scheduled. Completing a job appends `maintenance_history` and sets
-`last_done = today`, `next_due = today + interval_days` — so the schedule is self-maintaining and
-the history stays immutable.
+Status is **derived**, never stored:
+
+- **calendar plans** — `next_due` compared with today gives overdue / due-soon / scheduled.
+  Completing sets `last_done = today` and `next_due = today + interval_days`.
+- **usage-based plans** (`trigger_type = 'meter'`) — due when the asset's own counter passes
+  `meter_last + meter_interval`. Remaining = `meter_last + meter_interval - current reading`, and
+  completing re-baselines `meter_last` to the current reading, so the next interval starts from the
+  machine's actual usage rather than the calendar.
+
+The schedule mixes both and orders by urgency: state first (overdue → due soon → scheduled), then
+calendar plans by due date and usage plans by how much of their interval is left. Meter rows show the
+live reading and a progress bar instead of a date.
 
 Seeding is deterministic (fixed PRNG), so every install shows the same believable plant; it only runs
 into an empty database, so real work is never overwritten. "Reset demo data" restores the seed.
+Schema migrations run on start and **preserve** existing rows — a v0.2 database upgrades in place, with
+its plans staying calendar-based until you convert them.
 
 ## Stack
 
