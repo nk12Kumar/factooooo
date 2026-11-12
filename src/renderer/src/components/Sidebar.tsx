@@ -132,6 +132,7 @@ export default function Sidebar() {
 
         <button
           onClick={toggle}
+          data-testid="sidebar-toggle"
           className={`mt-2 flex h-8 w-full items-center rounded-md text-[11px] text-ink-mute transition-colors hover:bg-white/[0.04] hover:text-ink-dim ${
             collapsed ? 'justify-center' : 'gap-2 px-2.5'
           }`}

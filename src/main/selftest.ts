@@ -77,16 +77,29 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   checks.push({ name: 'schedule rows rendered from database', ok: rows > 0, detail: `${rows} rows on screen` })
   checks.push({ name: 'simulated data is labelled', ok: provenance === true, detail: `provenance label ${provenance ? 'visible' : 'MISSING'}` })
 
+  // 5b. Usage-based (meter) plans must be present and rendered with their readings
+  const meterRows = await js(`document.querySelectorAll('[data-trigger="meter"]').length`)
+  const meterText = await js(`document.querySelector('[data-trigger="meter"]')?.textContent ?? ''`)
+  checks.push({
+    name: 'usage-based plans carry meter readings',
+    ok: meterRows >= 3 && /\d/.test(meterText) && /(cyc|h)\b/.test(meterText),
+    detail: `${meterRows} meter-triggered rows, sample: "${meterText.replace(/\s+/g, ' ').slice(0, 44)}"`
+  })
+
   await shot('01-maintenance-schedule')
 
   // 6. Completing a job must change the database and the screen
   const before = await js(`document.querySelectorAll('[data-state="overdue"]').length`)
   const firstPlan = await js(`document.querySelector('[data-state="overdue"]')?.getAttribute('data-plan-id') ?? null`)
+  const firstTrigger = await js(`document.querySelector('[data-state="overdue"]')?.getAttribute('data-trigger') ?? 'calendar'`)
   await js(`document.querySelector('[data-state="overdue"] button')?.click()`)
   await wait(900)
   const after = await js(`document.querySelectorAll('[data-state="overdue"]').length`)
   const planState = await js(
     `document.querySelector('[data-plan-id="${firstPlan}"]')?.getAttribute('data-state') ?? 'gone'`
+  )
+  const planText = await js(
+    `(document.querySelector('[data-plan-id="${firstPlan}"]')?.textContent ?? '').replace(/\\s+/g, ' ')`
   )
   checks.push({
     name: 'completing a job writes to the database',
@@ -96,8 +109,27 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   checks.push({
     name: 'completed job rolled forward, not deleted',
     ok: planState === 'scheduled' || planState === 'due-soon',
-    detail: `plan ${firstPlan} state "${planState}"`
+    detail: `plan ${firstPlan} (${firstTrigger}) state "${planState}"`
   })
+  // 6b. A usage-based plan must re-baseline its meter when completed
+  const meterOverduePlan = await js(
+    `document.querySelector('[data-trigger="meter"][data-state="overdue"]')?.getAttribute('data-plan-id') ?? null`
+  )
+  let meterOk = true
+  let meterDetail = 'no overdue usage plan in this dataset'
+  if (meterOverduePlan) {
+    await js(`document.querySelector('[data-plan-id="${meterOverduePlan}"] button')?.click()`)
+    await wait(900)
+    const st = await js(
+      `document.querySelector('[data-plan-id="${meterOverduePlan}"]')?.getAttribute('data-state') ?? 'gone'`
+    )
+    const txt = await js(
+      `(document.querySelector('[data-plan-id="${meterOverduePlan}"]')?.textContent ?? '').replace(/\\s+/g, ' ')`
+    )
+    meterOk = (st === 'scheduled' || st === 'due-soon') && !txt.includes('OVER')
+    meterDetail = `plan ${meterOverduePlan}: "${st}", reads "${txt.slice(0, 34)}"`
+  }
+  checks.push({ name: 'completing a usage plan resets its meter', ok: meterOk, detail: meterDetail })
 
   // 7. Tabs work and history reflects the new completion
   await js(`[...document.querySelectorAll('button')].find(b => b.textContent?.startsWith('History'))?.click()`)
@@ -116,12 +148,12 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   await js(`[...document.querySelectorAll('button')].find(b => b.textContent?.startsWith('Schedule'))?.click()`)
   await wait(250)
   const beforeWidth = await js(`document.querySelector('aside').getBoundingClientRect().width`)
-  await js(`[...document.querySelectorAll('aside button')].pop().click()`)
+  await js(`document.querySelector('[data-testid="sidebar-toggle"]').click()`)
   await wait(420)
   const afterWidth = await js(`document.querySelector('aside').getBoundingClientRect().width`)
   checks.push({ name: 'sidebar collapses', ok: afterWidth < beforeWidth - 100, detail: `${beforeWidth}px → ${afterWidth}px` })
   await shot('04-sidebar-collapsed')
-  await js(`[...document.querySelectorAll('aside button')].pop().click()`)
+  await js(`document.querySelector('[data-testid="sidebar-toggle"]').click()`)
   await wait(420)
 
   // 9. Window control IPC round-trip
