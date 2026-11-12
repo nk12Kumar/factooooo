@@ -7,25 +7,25 @@ function WindowControls() {
   const [maximized, setMaximized] = useState(false)
 
   useEffect(() => {
-    void window.factoryos.win.isMaximized().then(setMaximized)
-    return window.factoryos.win.onStateChange(setMaximized)
+    void window.factooooo.win.isMaximized().then(setMaximized)
+    return window.factooooo.win.onStateChange(setMaximized)
   }, [])
 
   const btn = 'no-drag grid h-9 w-11 place-items-center text-ink-dim transition-colors'
 
   return (
     <div className="flex items-center">
-      <button className={`${btn} hover:bg-white/10 hover:text-ink`} onClick={() => window.factoryos.win.minimize()} title="Minimize">
+      <button className={`${btn} hover:bg-white/10 hover:text-ink`} onClick={() => window.factooooo.win.minimize()} title="Minimize">
         <Minus size={13} />
       </button>
       <button
         className={`${btn} hover:bg-white/10 hover:text-ink`}
-        onClick={() => window.factoryos.win.toggleMaximize().then(setMaximized)}
+        onClick={() => window.factooooo.win.toggleMaximize().then(setMaximized)}
         title={maximized ? 'Restore' : 'Maximize'}
       >
         {maximized ? <Copy size={11.5} /> : <Square size={11} />}
       </button>
-      <button className={`${btn} hover:bg-danger hover:text-white`} onClick={() => window.factoryos.win.close()} title="Close">
+      <button className={`${btn} hover:bg-danger hover:text-white`} onClick={() => window.factooooo.win.close()} title="Close">
         <X size={14} />
       </button>
     </div>

@@ -9,7 +9,7 @@ export function useSystemInfo() {
   const load = async () => {
     setLoading(true)
     try {
-      const next = await window.factoryos.system.info()
+      const next = await window.factooooo.system.info()
       setInfo(next)
       setError(null)
     } catch (err) {
@@ -26,7 +26,7 @@ export function useSystemInfo() {
   const reprobe = async () => {
     setLoading(true)
     try {
-      const next = await window.factoryos.system.reprobe()
+      const next = await window.factooooo.system.reprobe()
       setInfo(next)
       setError(null)
     } catch (err) {

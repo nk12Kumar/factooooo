@@ -25,7 +25,7 @@ function Logo({ collapsed }: { collapsed: boolean }) {
       </div>
       {!collapsed && (
         <div className="min-w-0">
-          <div className="text-[13px] font-semibold tracking-[0.16em] text-ink leading-none">FACTORYOS</div>
+          <div className="text-[13px] font-semibold tracking-[0.16em] text-ink leading-none">FACTOOOOO</div>
           <div className="mt-1 text-[9.5px] font-medium uppercase tracking-[0.18em] text-ink-mute leading-none">
             Industry 4.0 Suite
           </div>

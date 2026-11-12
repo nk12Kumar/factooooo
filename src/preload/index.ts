@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { FactoryOSApi } from '../shared/types'
+import type { FactoooooApi } from '../shared/types'
 
-const api: FactoryOSApi = {
+const api: FactoooooApi = {
   system: {
     info: () => ipcRenderer.invoke('system:info'),
     reprobe: () => ipcRenderer.invoke('system:reprobe')
@@ -19,4 +19,4 @@ const api: FactoryOSApi = {
   },
   platform: process.platform,
 }
-contextBridge.exposeInMainWorld('factoryos', api)
+contextBridge.exposeInMainWorld('factooooo', api)

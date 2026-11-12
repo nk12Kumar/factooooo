@@ -1,4 +1,4 @@
-"""Generate the FactoryOS application icon (build/icon.ico + PNG preview).
+"""Generate the Factooooo application icon (build/icon.ico + PNG preview).
 Pure stdlib: shapes are rasterised with signed-distance functions and 4x supersampling,
 then encoded as PNG and wrapped in an ICO container (PNG-in-ICO, Vista+ compatible).
 """

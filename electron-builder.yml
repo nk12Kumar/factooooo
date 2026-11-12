@@ -1,6 +1,6 @@
-appId: com.factoryos.desktop
-productName: FactoryOS
-copyright: Copyright (c) 2026 FactoryOS
+appId: com.factooooo.desktop
+productName: Factooooo
+copyright: Copyright (c) 2026 Factooooo
 
 directories:
   buildResources: build
@@ -20,7 +20,7 @@ win:
       arch:
         - x64
   icon: build/icon.ico
-  artifactName: FactoryOS-Setup-${version}-${arch}.${ext}
+  artifactName: Factooooo-Setup-${version}-${arch}.${ext}
 
 nsis:
   oneClick: false
@@ -29,6 +29,6 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: FactoryOS
-  uninstallDisplayName: FactoryOS ${version}
+  shortcutName: Factooooo
+  uninstallDisplayName: Factooooo ${version}
   deleteAppDataOnUninstall: false
