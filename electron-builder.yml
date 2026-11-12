@@ -16,19 +16,29 @@ compression: normal
 
 win:
   target:
+    # Single-file portable build: double-click to run, nothing to install.
+    - target: portable
+      arch:
+        - x64
+    # One-click installer: one double-click installs and launches.
     - target: nsis
       arch:
         - x64
   icon: build/icon.ico
-  artifactName: Factooooo-Setup-${version}-${arch}.${ext}
+
+portable:
+  artifactName: Factooooo-Portable-${version}-${arch}.${ext}
+  requestExecutionLevel: user
+  unpackDirName: Factooooo
 
 nsis:
-  oneClick: false
+  oneClick: true
   perMachine: false
   allowElevation: true
-  allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Factooooo
   uninstallDisplayName: Factooooo ${version}
   deleteAppDataOnUninstall: false
+  runAfterFinish: true
+  artifactName: Factooooo-Setup-${version}-${arch}.${ext}

@@ -20,7 +20,7 @@ Electron + React + TypeScript, local SQLite storage, built for Industry 4.0 plan
 | IPC bridge (main ⇄ renderer) | self-test: renderer read Electron 44.9.3 through the preload bridge |
 | SQLite engine works | self-test: `node:sqlite` 3.53.4 write + read round-trip |
 | Collapsible sidebar | self-test: 258 px → 68 px → 258 px |
-| Windows installer produced | `release/Factooooo-Setup-0.1.0-x64.exe` (115 MB) |
+| Windows builds produced | `release/Factooooo-Portable-0.1.1-x64.exe` (portable) and `release/Factooooo-Setup-0.1.1-x64.exe` (one-click installer) |
 | Packaged app runs | packaged `Factooooo.exe` launches with DB in `%APPDATA%\Factooooo\data` |
 
 Module features themselves are **not** built yet — see the roadmap.
@@ -36,7 +36,7 @@ Module features themselves are **not** built yet — see the roadmap.
 | State | Zustand | Minimal, no boilerplate |
 | Charts | Apache ECharts 6 | Gauges, heatmaps, large time series |
 | Database | `node:sqlite` (built into Electron's Node) | No native compile, no MSVC toolchain |
-| Packaging | electron-builder 26 → NSIS | Standard Windows installer |
+| Packaging | electron-builder 26 → portable exe + NSIS | Run instantly, or install |
 
 ### Why `node:sqlite` instead of `better-sqlite3`
 
@@ -82,7 +82,7 @@ and the roadmap view all derive from that registry.
 npm run dev        # development with hot reload
 npm run typecheck  # TypeScript across main, preload, renderer
 npm run verify     # typecheck + build + automated UI self-test (exit code 1 on failure)
-npm run build:win  # produce release/Factooooo-Setup-<version>-x64.exe
+npm run build:win  # produce the portable exe and the one-click installer in release/
 npm run icon       # regenerate build/icon.ico
 ```
 
@@ -119,3 +119,12 @@ stubs for OPC UA, MQTT and Siemens S7 so real hardware can be added without refa
 - CSP meta tag restricts script/style/connect origins.
 - No credentials are stored, requested or transmitted.
 - Installer is unsigned (no code-signing certificate). Windows SmartScreen will warn on first run.
+
+## Which file do I run?
+
+| File | Behaviour | Data location |
+| --- | --- | --- |
+| `Factooooo-Portable-<version>-x64.exe` | Single file. Double-click to run — nothing is installed, no shortcuts written, delete the file to remove it. Cold start takes a few seconds because it unpacks to a temp folder each launch. | `Factooooo-Data\` next to the exe, so it travels with a USB stick |
+| `Factooooo-Setup-<version>-x64.exe` | One-click installer: installs per-user, launches itself, creates a desktop shortcut. Subsequent launches start immediately (no unpacking). | `%APPDATA%\Factooooo\data` |
+
+Both builds are the same application; only packaging differs.
