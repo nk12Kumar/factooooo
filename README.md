@@ -25,7 +25,21 @@ visible in the sidebar but **disabled**, parked until the maintenance workflow i
 | Portable exe + one-click installer | built and launched, DB path verified per packaging mode |
 
 `npm run verify` runs all of it: typecheck → build → launch the real app → drive the real renderer
-→ exits non-zero on any failure. Current result: **16/16 checks passing**.
+→ exits non-zero on any failure. Current result: **22/22 checks passing**.
+
+## Guide assistant
+
+Press **Ctrl+K** (or click the search box in the title bar) and ask a question about a machine —
+"how do I check spindle runout?", "hydraulic oil is leaking". Answers come from **seven bundled
+guides (16 sections)** with numbered steps, tolerances, and a citation to the guide and section used.
+
+It is a **local retrieval engine, not a language model**: tokenise, expand maintenance synonyms,
+score title/tags/steps, return the best matches. No API key, no network, nothing invented — every
+answer points at a row you can read in full. Machine-scoped search penalises other machines' sections
+but keeps plant-wide guidance (lock-out) available.
+
+> The bundled guides are **authored examples, not manufacturer documentation**. The panel says so on
+> every answer. Treat them as a demonstration of the workflow until your own manuals are imported.
 
 ## Data model
 
@@ -79,11 +93,14 @@ src/
     db/schema.ts      tables + indexes, all with source columns
     db/seed.ts        deterministic demonstration dataset
     db/maintenance.ts queries: schedule, assets, history, KPIs, completion
-    selftest.ts       automated UI test (16 checks)
+    db/guides.ts      guide search: tokenising, synonyms, scoring, citations
+    db/guides-seed.ts the bundled maintenance guides
+    selftest.ts       automated UI test (22 checks)
   preload/            contextBridge — the only main⇄renderer surface
   renderer/src/
-    pages/Maintenance.tsx   the workspace: KPIs, tabs, schedule, actions
-    components/             Sidebar (active + disabled roadmap), TitleBar, StatusStrip
+    pages/Maintenance.tsx      the workspace: KPIs, tabs, schedule, actions
+    components/GuidePalette.tsx Ctrl+K guide assistant
+    components/                Sidebar (active + disabled roadmap), TitleBar, StatusStrip
     lib/modules.ts          what is active and what is parked
   shared/types.ts     IPC contract types shared by both processes
 ```
