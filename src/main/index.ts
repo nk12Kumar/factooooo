@@ -2,6 +2,9 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { probeSqlite, type SqliteProbe } from './db/probe'
+import { getDb } from './db/database'
+import { getSummary, getSchedule, getAssets, getHistory, completePlan } from './db/maintenance'
+import { resetDemoData } from './db/seed'
 import { runSelfTest } from './selftest'
 
 const isDev = !app.isPackaged
@@ -48,7 +51,7 @@ function systemInfo() {
     app: {
       name: 'Factooooo',
       version: app.getVersion(),
-      stage: 'Stage 0 — Foundation',
+      stage: 'Planned Maintenance',
       isDev,
       bootedAt
     },
@@ -77,6 +80,18 @@ function systemInfo() {
 }
 
 function registerIpc() {
+  const db = () => getDb(dataDir())
+
+  ipcMain.handle('maintenance:summary', () => getSummary(db()))
+  ipcMain.handle('maintenance:schedule', () => getSchedule(db()))
+  ipcMain.handle('maintenance:assets', () => getAssets(db()))
+  ipcMain.handle('maintenance:history', (_e, limit?: number) => getHistory(db(), limit ?? 40))
+  ipcMain.handle('maintenance:complete', (_e, planId: number) => completePlan(db(), Number(planId), 'Operator'))
+  ipcMain.handle('maintenance:reset-demo', () => {
+    resetDemoData(db())
+    return { ok: true }
+  })
+
   ipcMain.handle('system:info', () => systemInfo())
   ipcMain.handle('system:reprobe', async () => {
     sqliteProbe = probeSqlite(dataDir())

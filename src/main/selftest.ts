@@ -8,10 +8,12 @@ interface Check {
 }
 
 /**
- * Automated UI self-test. Driven by `electron . --selftest=<outDir>`.
- * Exercises the real renderer: sidebar collapse, all 12 routes, window-control IPC,
- * and captures one screenshot per stage-critical screen.
- * Prints a machine-readable PASS/FAIL list that the build pipeline checks.
+ * Automated UI self-test, driven by `electron . --selftest=<outDir>`.
+ *
+ * It exercises the real renderer against the real database: navigation, the disabled
+ * roadmap, provenance labelling, and — most importantly — that clicking "Complete" writes
+ * history and moves the schedule. Prints a machine-readable PASS/FAIL list; the process
+ * exits non-zero if any check fails.
  */
 export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<Check[]> {
   const checks: Check[] = []
@@ -21,89 +23,110 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
     const img = await win.webContents.capturePage()
     writeFileSync(`${outDir}/${name}.png`, img.toPNG())
   }
-
   const js = (code: string) => win.webContents.executeJavaScript(code, true)
-
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
   // 1. Renderer mounted
   const title = await js('document.title')
   const hasSidebar = await js(`!!document.querySelector('aside')`)
-  const navCount = await js(`document.querySelectorAll('aside a').length`)
   checks.push({ name: 'renderer mounted', ok: hasSidebar === true, detail: `title="${title}"` })
-  checks.push({ name: '12 module routes registered', ok: navCount === 12, detail: `${navCount} nav links` })
 
-  // 2. IPC bridge from the renderer's own context
+  // 2. Focused navigation: one active workspace, eleven correctly disabled entries
+  const activeNav = await js(`document.querySelectorAll('aside a').length`)
+  const laterEntries = await js(`document.querySelectorAll('[data-module-later]').length`)
+  checks.push({ name: 'single active workspace in sidebar', ok: activeNav === 1, detail: `${activeNav} active link` })
+  checks.push({ name: 'other modules grayed out', ok: laterEntries === 11, detail: `${laterEntries} disabled entries` })
+
+  // 3. Disabled entries must not navigate
+  await js(`document.querySelector('[data-module-later]').click()`)
+  await wait(250)
+  const afterDisabledClick = await js(`location.hash || '#/'`)
+  checks.push({
+    name: 'grayed modules are not navigable',
+    ok: afterDisabledClick === '' || afterDisabledClick === '#/' || afterDisabledClick === '#',
+    detail: `hash after click: "${afterDisabledClick}"`
+  })
+
+  // 4. IPC bridge and database reachable from the renderer
   const ipc = await js(`(async () => {
     const info = await window.factooooo.system.info()
-    return { electron: info.runtime.electron, node: info.runtime.node, sqlite: info.storage.sqlite.available, v: info.storage.sqlite.version }
+    const summary = await window.factooooo.maintenance.summary()
+    return { electron: info.runtime.electron, sqlite: info.storage.sqlite.available, v: info.storage.sqlite.version, overdue: summary.overdue, plans: summary.totalPlans, compliance: summary.compliance90 }
   })()`)
   checks.push({
     name: 'preload IPC bridge',
     ok: ipc?.electron === process.versions.electron,
-    detail: `electron ${ipc?.electron}, node ${ipc?.node}`
+    detail: `electron ${ipc?.electron}`
   })
   checks.push({
-    name: 'sqlite reachable from renderer via IPC',
+    name: 'sqlite reachable from renderer',
     ok: ipc?.sqlite === true,
     detail: `node:sqlite ${ipc?.v}`
   })
-
-  // 3. System check panel rendered real values
-  const sqliteRow = await js(
-    `(() => { const rows=[...document.querySelectorAll('section')].find(s=>s.textContent.includes('SQLite engine')); return rows ? rows.textContent.includes('node:sqlite') : false })()`
-  )
-  checks.push({ name: 'system check shows live sqlite row', ok: sqliteRow === true, detail: String(sqliteRow) })
-
-  await shot('01-overview')
-
-  // 4. Sidebar collapse
-  const before = await js(`document.querySelector('aside').getBoundingClientRect().width`)
-  await js(`[...document.querySelectorAll('aside button')].pop().click()`)
-  await wait(420)
-  const after = await js(`document.querySelector('aside').getBoundingClientRect().width`)
-  checks.push({ name: 'sidebar collapses', ok: after < before - 100, detail: `${before}px → ${after}px` })
-  await shot('02-sidebar-collapsed')
-  await js(`[...document.querySelectorAll('aside button')].pop().click()`)
-  await wait(420)
-  const restored = await js(`document.querySelector('aside').getBoundingClientRect().width`)
-  checks.push({ name: 'sidebar restores', ok: Math.abs(restored - before) < 2, detail: `${restored}px` })
-
-  // 5. Hash routing to every module
-  const routes = [
-    ['scada', '#/scada'],
-    ['production', '#/production'],
-    ['maintenance', '#/maintenance'],
-    ['energy', '#/energy'],
-    ['quality', '#/quality'],
-    ['inventory', '#/inventory'],
-    ['alarms', '#/alarms'],
-    ['assistant', '#/assistant'],
-    ['reports', '#/reports'],
-    ['twin', '#/twin'],
-    ['settings', '#/settings']
-  ]
-  const failed: string[] = []
-  for (const [name, hash] of routes) {
-    await js(`location.hash = '${hash}'`)
-    await wait(160)
-    const h1 = await js(`document.querySelector('main h1')?.textContent ?? ''`)
-    if (!h1 || h1.length < 4) failed.push(name)
-    if (name === 'scada' || name === 'alarms') await shot(`03-${name}`)
-  }
   checks.push({
-    name: 'all 11 secondary routes render',
-    ok: failed.length === 0,
-    detail: failed.length ? `failed: ${failed.join(', ')}` : '11/11 rendered an h1'
+    name: 'maintenance plans loaded from database',
+    ok: typeof ipc?.plans === 'number' && ipc.plans >= 20,
+    detail: `${ipc?.plans} plans, ${ipc?.overdue} overdue, ${ipc?.compliance}% compliance`
   })
 
-  // 6. Window control IPC round-trip
+  // 5. Workspace renders with real rows and a provenance label
+  const heading = await js(`document.querySelector('main h1')?.textContent ?? ''`)
+  const rows = await js(`document.querySelectorAll('[data-plan-id]').length`)
+  const provenance = await js(`document.body.textContent.includes('SIMULATED DATA')`)
+  checks.push({ name: 'planned maintenance workspace renders', ok: heading === 'Planned Maintenance', detail: `h1="${heading}"` })
+  checks.push({ name: 'schedule rows rendered from database', ok: rows > 0, detail: `${rows} rows on screen` })
+  checks.push({ name: 'simulated data is labelled', ok: provenance === true, detail: `provenance label ${provenance ? 'visible' : 'MISSING'}` })
+
+  await shot('01-maintenance-schedule')
+
+  // 6. Completing a job must change the database and the screen
+  const before = await js(`document.querySelectorAll('[data-state="overdue"]').length`)
+  const firstPlan = await js(`document.querySelector('[data-state="overdue"]')?.getAttribute('data-plan-id') ?? null`)
+  await js(`document.querySelector('[data-state="overdue"] button')?.click()`)
+  await wait(900)
+  const after = await js(`document.querySelectorAll('[data-state="overdue"]').length`)
+  const planState = await js(
+    `document.querySelector('[data-plan-id="${firstPlan}"]')?.getAttribute('data-state') ?? 'gone'`
+  )
+  checks.push({
+    name: 'completing a job writes to the database',
+    ok: before > 0 && after === before - 1,
+    detail: `overdue ${before} → ${after} (plan ${firstPlan} now "${planState}")`
+  })
+  checks.push({
+    name: 'completed job rolled forward, not deleted',
+    ok: planState === 'scheduled' || planState === 'due-soon',
+    detail: `plan ${firstPlan} state "${planState}"`
+  })
+
+  // 7. Tabs work and history reflects the new completion
+  await js(`[...document.querySelectorAll('button')].find(b => b.textContent?.startsWith('History'))?.click()`)
+  await wait(500)
+  const historyRows = await js(`document.querySelectorAll('main .grid.grid-cols-\\\\[110px_90px_1fr_130px_70px_90px\\\\]').length`)
+  checks.push({ name: 'history tab lists completions', ok: historyRows > 1, detail: `${historyRows} header+rows` })
+  await shot('02-maintenance-history')
+
+  await js(`[...document.querySelectorAll('button')].find(b => b.textContent?.startsWith('Assets'))?.click()`)
+  await wait(500)
+  const assetRows = await js(`document.querySelectorAll('main .grid.grid-cols-\\\\[90px_1fr_150px_90px_70px_120px_110px\\\\]').length`)
+  checks.push({ name: 'assets tab lists equipment', ok: assetRows >= 11, detail: `${assetRows} header+rows` })
+  await shot('03-maintenance-assets')
+
+  // 8. Sidebar collapse still behaves
+  await js(`[...document.querySelectorAll('button')].find(b => b.textContent?.startsWith('Schedule'))?.click()`)
+  await wait(250)
+  const beforeWidth = await js(`document.querySelector('aside').getBoundingClientRect().width`)
+  await js(`[...document.querySelectorAll('aside button')].pop().click()`)
+  await wait(420)
+  const afterWidth = await js(`document.querySelector('aside').getBoundingClientRect().width`)
+  checks.push({ name: 'sidebar collapses', ok: afterWidth < beforeWidth - 100, detail: `${beforeWidth}px → ${afterWidth}px` })
+  await shot('04-sidebar-collapsed')
+  await js(`[...document.querySelectorAll('aside button')].pop().click()`)
+  await wait(420)
+
+  // 9. Window control IPC round-trip
   const maxState = await js(`window.factooooo.win.isMaximized()`)
   checks.push({ name: 'window IPC round-trip', ok: typeof maxState === 'boolean', detail: `isMaximized=${maxState}` })
-
-  await js(`location.hash = '#/'`)
-  await wait(200)
-  await shot('04-overview-final')
 
   return checks
 }
