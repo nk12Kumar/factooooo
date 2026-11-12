@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useLocation } from 'react-router-dom'
-import { Minus, Square, Copy, X, Search, ChevronRight } from 'lucide-react'
-import { MODULES } from '@/lib/modules'
+import { Minus, Square, Copy, X, ChevronRight } from 'lucide-react'
 
 function WindowControls() {
   const [maximized, setMaximized] = useState(false)
@@ -33,8 +31,6 @@ function WindowControls() {
 }
 
 export default function TitleBar() {
-  const { pathname } = useLocation()
-  const current = MODULES.find((m) => (m.path === '/' ? pathname === '/' : pathname.startsWith(m.path)))
   const [now, setNow] = useState(new Date())
 
   useEffect(() => {
@@ -50,13 +46,7 @@ export default function TitleBar() {
           DEMO-PLANT-01
         </span>
         <ChevronRight size={12} className="text-ink-mute/60" />
-        <span className="text-ink-dim">{current?.title ?? 'Unknown module'}</span>
-      </div>
-
-      <div className="ml-4 flex h-6 w-[240px] items-center gap-2 rounded border border-line/70 bg-void/40 px-2 text-ink-mute">
-        <Search size={12} />
-        <span className="text-[11px]">Search tags, orders, alarms…</span>
-        <span className="ml-auto num rounded border border-line/80 px-1 text-[9px]">Stage 2</span>
+        <span className="text-ink-dim">Planned Maintenance</span>
       </div>
 
       <div className="ml-auto flex items-center gap-3">

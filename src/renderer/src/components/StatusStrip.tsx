@@ -26,7 +26,7 @@ export default function StatusStrip({ info }: { info: SystemInfo | null }) {
       <span className="ml-auto flex items-center gap-3">
         {info && <span className="num">Electron {info.runtime.electron} · Node {info.runtime.node}</span>}
         <span className="h-3 w-px bg-line" />
-        <span className="num">v{info?.app.version ?? '0.1.0'} · {info?.app.stage ?? 'Stage 0'}</span>
+        <span className="num">v{info?.app.version ?? '0.2.0'} · {info?.app.stage ?? 'Planned Maintenance'}</span>
       </span>
     </footer>
   )
