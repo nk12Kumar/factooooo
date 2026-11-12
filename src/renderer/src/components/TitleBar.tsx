@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Minus, Square, Copy, X, ChevronRight } from 'lucide-react'
+import { Minus, Square, Copy, X, ChevronRight, Search } from 'lucide-react'
+import { useUi } from '@/store/ui'
 
 function WindowControls() {
   const [maximized, setMaximized] = useState(false)
@@ -32,6 +33,7 @@ function WindowControls() {
 
 export default function TitleBar() {
   const [now, setNow] = useState(new Date())
+  const openPalette = useUi((s) => s.openPalette)
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000)
@@ -48,6 +50,17 @@ export default function TitleBar() {
         <ChevronRight size={12} className="text-ink-mute/60" />
         <span className="text-ink-dim">Planned Maintenance</span>
       </div>
+
+      <button
+        onClick={() => openPalette(null)}
+        data-testid="guide-open"
+        className="no-drag ml-4 flex h-6 w-[248px] items-center gap-2 rounded border border-line/70 bg-void/40 px-2 text-ink-mute transition-colors hover:border-line-strong hover:text-ink-dim"
+        title="Search maintenance guides (Ctrl+K)"
+      >
+        <Search size={12} />
+        <span className="text-[11px]">Search guides…</span>
+        <span className="num ml-auto rounded border border-line/80 px-1 text-[9px]">Ctrl K</span>
+      </button>
 
       <div className="ml-auto flex items-center gap-3">
         <span className="num text-[11px] text-ink-mute">{now.toLocaleTimeString('en-GB')}</span>
