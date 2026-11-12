@@ -30,10 +30,15 @@ let sqliteProbe: SqliteProbe = { available: false, error: 'not probed yet' }
 const bootedAt = new Date().toISOString()
 
 function dataDir(): string {
-  // Packaged: %APPDATA%/Factooooo/data  •  Dev: <project>/data
+  // Dev: <project>/data
+  // Installed: %APPDATA%/Factooooo/data
+  // Portable exe: a Factooooo-Data folder beside the .exe, so a USB stick carries its own data
+  const portableDir = process.env['PORTABLE_EXECUTABLE_DIR']
   const dir = isDev
     ? join(app.getAppPath(), 'data')
-    : join(app.getPath('userData'), 'data')
+    : portableDir
+      ? join(portableDir, 'Factooooo-Data')
+      : join(app.getPath('userData'), 'data')
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
   return dir
 }
