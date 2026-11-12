@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { openDb, type Db } from './driver'
 import { migrate, isSeeded } from './schema'
 import { seedDemoData } from './seed'
+import { seedGuides } from './guides-seed'
 
 let db: Db | null = null
 let openPath: string | null = null
@@ -19,6 +20,7 @@ export function getDb(dataDir: string): Db {
   const next = openDb(file)
   migrate(next)
   if (!isSeeded(next)) seedDemoData(next)
+  seedGuides(next)
 
   db = next
   openPath = file

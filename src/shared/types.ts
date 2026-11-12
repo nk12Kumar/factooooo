@@ -58,6 +58,10 @@ export interface FactoooooApi {
     complete: (planId: number) => Promise<CompletionResult>
     resetDemo: () => Promise<{ ok: boolean }>
   }
+  assistant: {
+    search: (query: string, assetTag?: string) => Promise<GuideAnswer>
+    suggestions: () => Promise<string[]>
+  }
   win: {
     minimize: () => Promise<void>
     toggleMaximize: () => Promise<boolean>
@@ -158,4 +162,27 @@ export interface CompletionResult {
   nextDue: string
   onTime: boolean
   error?: string
+}
+
+/* -------------------------------------------------------------------- guide assistant */
+
+export interface GuideMatch {
+  sectionId: number
+  guideTitle: string
+  docRef: string
+  /** asset tags this guide covers; empty = plant-wide */
+  assetTags: string[]
+  title: string
+  spec: string | null
+  steps: string[]
+  /** retrieval score, exposed so the UI can show ordering honestly */
+  score: number
+  matched: string[]
+}
+
+export interface GuideAnswer {
+  query: string
+  scope: string | null
+  matches: GuideMatch[]
+  kind: 'answer' | 'no-match' | 'too-short'
 }
