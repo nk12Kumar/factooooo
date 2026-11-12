@@ -50,6 +50,14 @@ export interface FactoooooApi {
     info: () => Promise<SystemInfo>
     reprobe: () => Promise<SystemInfo>
   }
+  maintenance: {
+    summary: () => Promise<MaintenanceSummary>
+    schedule: () => Promise<ScheduleRow[]>
+    assets: () => Promise<AssetRow[]>
+    history: (limit?: number) => Promise<HistoryRow[]>
+    complete: (planId: number) => Promise<CompletionResult>
+    resetDemo: () => Promise<{ ok: boolean }>
+  }
   win: {
     minimize: () => Promise<void>
     toggleMaximize: () => Promise<boolean>
@@ -58,4 +66,82 @@ export interface FactoooooApi {
     onStateChange: (cb: (maximized: boolean) => void) => () => void
   }
   platform: string
+}
+
+/* ---------------------------------------------------------------- maintenance domain */
+
+export type PlanState = 'overdue' | 'due-soon' | 'scheduled'
+
+export interface MaintenanceSummary {
+  overdue: number
+  overdueHours: number
+  dueToday: number
+  due7: number
+  due30: number
+  plannedHours7: number
+  /** on-time completion rate over the last 90 days of scheduled work, percent */
+  compliance90: number
+  /** number of scheduled occurrences that the compliance figure is based on */
+  scheduledSampled: number
+  assets: number
+  assetsCovered: number
+  totalPlans: number
+  today: string
+}
+
+export interface ScheduleRow {
+  planId: number
+  assetId: number
+  assetTag: string
+  assetName: string
+  line: string
+  criticality: string
+  title: string
+  taskCode: string
+  intervalDays: number
+  estHours: number
+  assignedTo: string
+  priority: string
+  lastDone: string
+  nextDue: string
+  notes: string | null
+  daysUntil: number
+  state: PlanState
+  source: string
+}
+
+export interface AssetRow {
+  id: number
+  tag: string
+  name: string
+  line: string
+  criticality: string
+  commissioned: string
+  planCount: number
+  nextDue: string | null
+  lastDone: string | null
+  daysUntil: number | null
+  state: 'overdue' | 'due-soon' | 'ok' | 'unscheduled'
+}
+
+export interface HistoryRow {
+  id: number
+  completedAt: string
+  dueAt: string
+  completedBy: string
+  hours: number
+  onTime: boolean
+  assetTag: string
+  assetName: string
+  title: string
+  taskCode: string
+}
+
+export interface CompletionResult {
+  ok: boolean
+  planId: number
+  completedAt: string
+  nextDue: string
+  onTime: boolean
+  error?: string
 }
