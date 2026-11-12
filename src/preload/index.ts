@@ -6,6 +6,14 @@ const api: FactoooooApi = {
     info: () => ipcRenderer.invoke('system:info'),
     reprobe: () => ipcRenderer.invoke('system:reprobe')
   },
+  maintenance: {
+    summary: () => ipcRenderer.invoke('maintenance:summary'),
+    schedule: () => ipcRenderer.invoke('maintenance:schedule'),
+    assets: () => ipcRenderer.invoke('maintenance:assets'),
+    history: (limit?: number) => ipcRenderer.invoke('maintenance:history', limit ?? 40),
+    complete: (planId: number) => ipcRenderer.invoke('maintenance:complete', planId),
+    resetDemo: () => ipcRenderer.invoke('maintenance:reset-demo')
+  },
   win: {
     minimize: () => ipcRenderer.invoke('window:minimize'),
     toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),
