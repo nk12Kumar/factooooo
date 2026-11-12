@@ -118,7 +118,7 @@ export default function Overview({ info, loading, onReprobe }: Props) {
         <section className="panel p-5">
           <div className="eyebrow">Data sources</div>
           <p className="mt-2 text-[11.5px] leading-relaxed text-ink-mute">
-            Every reading FactoryOS stores carries a provenance tag, so simulated and real values can never be
+            Every reading Factooooo stores carries a provenance tag, so simulated and real values can never be
             confused in the UI or in exported reports.
           </p>
 

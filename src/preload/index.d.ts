@@ -1,8 +1,8 @@
-import type { FactoryOSApi } from '../shared/types'
+import type { FactoooooApi } from '../shared/types'
 
 declare global {
   interface Window {
-    factoryos: FactoryOSApi
+    factooooo: FactoooooApi
   }
 }
 

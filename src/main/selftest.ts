@@ -35,7 +35,7 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
 
   // 2. IPC bridge from the renderer's own context
   const ipc = await js(`(async () => {
-    const info = await window.factoryos.system.info()
+    const info = await window.factooooo.system.info()
     return { electron: info.runtime.electron, node: info.runtime.node, sqlite: info.storage.sqlite.available, v: info.storage.sqlite.version }
   })()`)
   checks.push({
@@ -98,7 +98,7 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   })
 
   // 6. Window control IPC round-trip
-  const maxState = await js(`window.factoryos.win.isMaximized()`)
+  const maxState = await js(`window.factooooo.win.isMaximized()`)
   checks.push({ name: 'window IPC round-trip', ok: typeof maxState === 'boolean', detail: `isMaximized=${maxState}` })
 
   await js(`location.hash = '#/'`)

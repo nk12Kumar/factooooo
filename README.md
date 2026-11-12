@@ -1,9 +1,9 @@
-# FactoryOS
+# Factooooo
 
 Industrial monitoring and management desktop application for Windows 11.
 Electron + React + TypeScript, local SQLite storage, built for Industry 4.0 plant floors.
 
-> **Data provenance policy.** FactoryOS never presents simulated values as machine data.
+> **Data provenance policy.** Factooooo never presents simulated values as machine data.
 > Every stored reading carries a `source` tag (`sim` | `csv` | `opcua` | `mqtt` | `s7`) and the UI
 > surfaces it. Until a real connector is configured, everything is simulated and labelled as such.
 
@@ -20,8 +20,8 @@ Electron + React + TypeScript, local SQLite storage, built for Industry 4.0 plan
 | IPC bridge (main ⇄ renderer) | self-test: renderer read Electron 44.9.3 through the preload bridge |
 | SQLite engine works | self-test: `node:sqlite` 3.53.4 write + read round-trip |
 | Collapsible sidebar | self-test: 258 px → 68 px → 258 px |
-| Windows installer produced | `release/FactoryOS-Setup-0.1.0-x64.exe` (115 MB) |
-| Packaged app runs | packaged `FactoryOS.exe` launches with DB in `%APPDATA%\FactoryOS\data` |
+| Windows installer produced | `release/Factooooo-Setup-0.1.0-x64.exe` (115 MB) |
+| Packaged app runs | packaged `Factooooo.exe` launches with DB in `%APPDATA%\Factooooo\data` |
 
 Module features themselves are **not** built yet — see the roadmap.
 
@@ -82,7 +82,7 @@ and the roadmap view all derive from that registry.
 npm run dev        # development with hot reload
 npm run typecheck  # TypeScript across main, preload, renderer
 npm run verify     # typecheck + build + automated UI self-test (exit code 1 on failure)
-npm run build:win  # produce release/FactoryOS-Setup-<version>-x64.exe
+npm run build:win  # produce release/Factooooo-Setup-<version>-x64.exe
 npm run icon       # regenerate build/icon.ico
 ```
 

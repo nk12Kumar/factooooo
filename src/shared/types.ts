@@ -45,7 +45,7 @@ export interface SystemInfo {
   }
 }
 
-export interface FactoryOSApi {
+export interface FactoooooApi {
   system: {
     info: () => Promise<SystemInfo>
     reprobe: () => Promise<SystemInfo>

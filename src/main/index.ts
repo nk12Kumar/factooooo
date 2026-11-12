@@ -30,7 +30,7 @@ let sqliteProbe: SqliteProbe = { available: false, error: 'not probed yet' }
 const bootedAt = new Date().toISOString()
 
 function dataDir(): string {
-  // Packaged: %APPDATA%/FactoryOS/data  •  Dev: <project>/data
+  // Packaged: %APPDATA%/Factooooo/data  •  Dev: <project>/data
   const dir = isDev
     ? join(app.getAppPath(), 'data')
     : join(app.getPath('userData'), 'data')
@@ -41,7 +41,7 @@ function dataDir(): string {
 function systemInfo() {
   return {
     app: {
-      name: 'FactoryOS',
+      name: 'Factooooo',
       version: app.getVersion(),
       stage: 'Stage 0 — Foundation',
       isDev,
@@ -97,7 +97,7 @@ function createWindow() {
     show: false,
     frame: false,
     backgroundColor: '#0B0F12',
-    title: 'FactoryOS',
+    title: 'Factooooo',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,

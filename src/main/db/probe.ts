@@ -13,13 +13,13 @@ export interface SqliteProbe {
 /**
  * Capability probe for the SQLite layer.
  *
- * FactoryOS deliberately uses Node's built-in `node:sqlite` driver shipped inside
+ * Factooooo deliberately uses Node's built-in `node:sqlite` driver shipped inside
  * Electron's Node runtime: no native compilation, no MSVC build tools, no prebuilt
  * binary that can fall out of ABI sync. This probe proves it works before any
  * feature depends on it.
  */
 export function probeSqlite(dataDir: string): SqliteProbe {
-  const dbFile = join(dataDir, 'factoryos.db')
+  const dbFile = join(dataDir, 'factooooo.db')
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite')
