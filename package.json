@@ -1,0 +1,43 @@
+{
+  "name": "factoryos",
+  "version": "0.1.0",
+  "description": "FactoryOS - Industrial monitoring and management desktop application",
+  "main": "./out/main/index.js",
+  "author": "FactoryOS",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "verify": "npm run typecheck && electron-vite build && electron . --selftest=./.selftest-out",
+    "icon": "python scripts/make-icon.py",
+    "build:dir": "electron-vite build && electron-builder --win --x64 --dir",
+    "build:win": "electron-vite build && electron-builder --win --x64"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@tanstack/react-table": "9.3.1",
+    "@types/node": "26.6.6",
+    "@types/papaparse": "5.5.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "echarts": "6.1.0",
+    "echarts-for-react": "3.0.6",
+    "electron": "44.9.3",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "lucide-react": "1.72.0",
+    "papaparse": "5.7.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router-dom": "7.18.5",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vite": "8.3.8",
+    "zustand": "5.1.0"
+  }
+}

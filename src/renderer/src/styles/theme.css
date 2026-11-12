@@ -1,0 +1,117 @@
+@import 'tailwindcss';
+
+@theme {
+  /* Surfaces — industrial graphite */
+  --color-void: #07090b;
+  --color-base: #0b0f12;
+  --color-panel: #11161a;
+  --color-elevated: #161d22;
+  --color-raised: #1b242a;
+  --color-line: #1e282e;
+  --color-line-strong: #2b3841;
+
+  /* Text */
+  --color-ink: #e8eff2;
+  --color-ink-dim: #94a5ae;
+  --color-ink-mute: #5e7078;
+
+  /* Signal colours */
+  --color-teal: #2dd4bf;
+  --color-teal-deep: #0d9488;
+  --color-teal-soft: #99f6e4;
+  --color-amber: #f59e0b;
+  --color-danger: #ef4444;
+  --color-ok: #22c55e;
+  --color-info: #38bdf8;
+
+  --font-sans: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
+
+  --radius-panel: 10px;
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    background:
+      radial-gradient(1100px 600px at 78% -12%, rgba(45, 212, 191, 0.07), transparent 62%),
+      radial-gradient(900px 500px at 4% 108%, rgba(56, 189, 248, 0.045), transparent 60%),
+      var(--color-base);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 13.5px;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #24313a;
+    border-radius: 8px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #33454f;
+    background-clip: content-box;
+  }
+
+  .drag-region {
+    -webkit-app-region: drag;
+  }
+  .no-drag {
+    -webkit-app-region: no-drag;
+  }
+}
+
+@layer components {
+  .panel {
+    background: linear-gradient(180deg, rgba(22, 29, 34, 0.92), rgba(17, 22, 26, 0.92));
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-panel);
+  }
+
+  .panel-hover {
+    transition: border-color 160ms ease, transform 160ms ease, background 160ms ease;
+  }
+  .panel-hover:hover {
+    border-color: var(--color-line-strong);
+  }
+
+  .eyebrow {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--color-ink-mute);
+  }
+
+  .num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+
+  .grid-noise {
+    background-image: linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+    background-size: 44px 44px;
+  }
+}
