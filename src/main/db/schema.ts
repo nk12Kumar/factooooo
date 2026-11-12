@@ -12,7 +12,7 @@ import type { Db } from './driver'
  * Assets therefore carry runtime hours and a cycle count, which meter-triggered plans measure
  * against. Both are columns on the row, so a usage-based due state is never guessed by the UI.
  */
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 
 export function migrate(db: Db): void {
   db.exec(`
@@ -64,6 +64,26 @@ export function migrate(db: Db): void {
     CREATE INDEX IF NOT EXISTS idx_plans_asset    ON pm_plans(asset_id);
     CREATE INDEX IF NOT EXISTS idx_history_asset  ON maintenance_history(asset_id);
     CREATE INDEX IF NOT EXISTS idx_history_done   ON maintenance_history(completed_at);
+
+    CREATE TABLE IF NOT EXISTS guides (
+      id         INTEGER PRIMARY KEY,
+      doc_ref    TEXT NOT NULL,
+      title      TEXT NOT NULL,
+      asset_tags TEXT NOT NULL DEFAULT '',
+      source     TEXT NOT NULL DEFAULT 'sim'
+    );
+
+    CREATE TABLE IF NOT EXISTS guide_sections (
+      id       INTEGER PRIMARY KEY,
+      guide_id INTEGER NOT NULL REFERENCES guides(id) ON DELETE CASCADE,
+      title    TEXT NOT NULL,
+      tags     TEXT NOT NULL DEFAULT '',
+      spec     TEXT,
+      steps    TEXT NOT NULL,
+      source   TEXT NOT NULL DEFAULT 'sim'
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_sections_guide ON guide_sections(guide_id);
   `)
 
   // Forward migration for databases created before usage-based triggers existed.
