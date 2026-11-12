@@ -6,8 +6,13 @@ import type { Db } from './driver'
  * Every row carries `source`: 'sim' for seeded demonstration data, later 'csv', 'opcua',
  * 'mqtt' or 's7' for imported or machine-derived records. The UI reads this column to label
  * provenance, so simulated data can never be mistaken for real plant data.
+ * Plans can be triggered two ways:
+ *   calendar  -> due when today >= next_due
+ *   meter     -> due when the asset's own counter passes meter_last + meter_interval
+ * Assets therefore carry runtime hours and a cycle count, which meter-triggered plans measure
+ * against. Both are columns on the row, so a usage-based due state is never guessed by the UI.
  */
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
 
 export function migrate(db: Db): void {
   db.exec(`
@@ -18,6 +23,8 @@ export function migrate(db: Db): void {
       line          TEXT NOT NULL,
       criticality   TEXT NOT NULL CHECK (criticality IN ('critical','high','medium','low')),
       commissioned  TEXT NOT NULL,
+      runtime_hours REAL NOT NULL DEFAULT 0,
+      cycle_count   INTEGER NOT NULL DEFAULT 0,
       source        TEXT NOT NULL DEFAULT 'sim'
     );
 
@@ -27,6 +34,10 @@ export function migrate(db: Db): void {
       title         TEXT NOT NULL,
       task_code     TEXT NOT NULL,
       interval_days INTEGER NOT NULL,
+      trigger_type    TEXT NOT NULL DEFAULT 'calendar' CHECK (trigger_type IN ('calendar','meter')),
+      meter_unit      TEXT CHECK (meter_unit IN ('hours','cycles')),
+      meter_interval  REAL,
+      meter_last      REAL,
       est_hours     REAL NOT NULL,
       assigned_to   TEXT NOT NULL,
       priority      TEXT NOT NULL CHECK (priority IN ('critical','high','medium','low')),
@@ -54,6 +65,21 @@ export function migrate(db: Db): void {
     CREATE INDEX IF NOT EXISTS idx_history_asset  ON maintenance_history(asset_id);
     CREATE INDEX IF NOT EXISTS idx_history_done   ON maintenance_history(completed_at);
   `)
+
+  // Forward migration for databases created before usage-based triggers existed.
+  ensureColumn(db, 'assets', 'runtime_hours', 'runtime_hours REAL NOT NULL DEFAULT 0')
+  ensureColumn(db, 'assets', 'cycle_count', 'cycle_count INTEGER NOT NULL DEFAULT 0')
+  ensureColumn(db, 'pm_plans', 'trigger_type', "trigger_type TEXT NOT NULL DEFAULT 'calendar'")
+  ensureColumn(db, 'pm_plans', 'meter_unit', 'meter_unit TEXT')
+  ensureColumn(db, 'pm_plans', 'meter_interval', 'meter_interval REAL')
+  ensureColumn(db, 'pm_plans', 'meter_last', 'meter_last REAL')
+}
+
+function ensureColumn(db: Db, table: string, column: string, definition: string): void {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
+  if (!columns.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${definition}`)
+  }
 }
 
 export function isSeeded(db: Db): boolean {

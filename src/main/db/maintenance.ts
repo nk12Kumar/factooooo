@@ -16,7 +16,13 @@ interface PlanQueryRow {
   criticality: string
   title: string
   task_code: string
+  trigger_type: 'calendar' | 'meter'
   interval_days: number
+  meter_unit: 'hours' | 'cycles' | null
+  meter_interval: number | null
+  meter_last: number | null
+  runtime_hours: number
+  cycle_count: number
   est_hours: number
   assigned_to: string
   priority: string
@@ -28,6 +34,31 @@ interface PlanQueryRow {
 
 function toScheduleRow(r: PlanQueryRow, today: string): ScheduleRow {
   const daysUntil = daysBetween(today, r.next_due)
+  const isMeter = r.trigger_type === 'meter'
+
+  const meterCurrent = r.meter_unit === 'cycles' ? r.cycle_count : r.runtime_hours
+  const meterRemaining =
+    isMeter && r.meter_interval != null && r.meter_last != null
+      ? r.meter_last + r.meter_interval - meterCurrent
+      : null
+  const meterPct =
+    meterRemaining !== null && r.meter_interval
+      ? Math.max(0, Math.min(1, meterRemaining / r.meter_interval))
+      : null
+
+  // Due state comes from the meter for usage-based plans, from the calendar otherwise.
+  const state: ScheduleRow['state'] = isMeter
+    ? meterRemaining! <= 0
+      ? 'overdue'
+      : meterPct! <= 0.15
+        ? 'due-soon'
+        : 'scheduled'
+    : daysUntil < 0
+      ? 'overdue'
+      : daysUntil <= 7
+        ? 'due-soon'
+        : 'scheduled'
+
   return {
     planId: r.id,
     assetId: r.asset_id,
@@ -37,7 +68,13 @@ function toScheduleRow(r: PlanQueryRow, today: string): ScheduleRow {
     criticality: r.criticality,
     title: r.title,
     taskCode: r.task_code,
+    trigger: r.trigger_type,
     intervalDays: r.interval_days,
+    meterUnit: r.meter_unit,
+    meterInterval: r.meter_interval,
+    meterCurrent: isMeter ? meterCurrent : null,
+    meterRemaining,
+    meterPct,
     estHours: r.est_hours,
     assignedTo: r.assigned_to,
     priority: r.priority,
@@ -45,21 +82,35 @@ function toScheduleRow(r: PlanQueryRow, today: string): ScheduleRow {
     nextDue: r.next_due,
     notes: r.notes,
     daysUntil,
-    state: daysUntil < 0 ? 'overdue' : daysUntil <= 7 ? 'due-soon' : 'scheduled',
+    state,
     source: r.source
   }
 }
 
 const PLAN_SELECT = `
-  SELECT p.*, a.tag, a.name AS asset_name, a.line, a.criticality
+  SELECT p.*, a.tag, a.name AS asset_name, a.line, a.criticality,
+         a.runtime_hours, a.cycle_count
   FROM pm_plans p
   JOIN assets a ON a.id = p.asset_id
 `
 
+const STATE_RANK: Record<ScheduleRow['state'], number> = { overdue: 0, 'due-soon': 1, scheduled: 2 }
+
+/**
+ * Ordering: most urgent state first, then urgency within the state — calendar plans by the date
+ * they are due, usage-based plans by how much of their interval is left.
+ */
+function byUrgency(a: ScheduleRow, b: ScheduleRow): number {
+  if (STATE_RANK[a.state] !== STATE_RANK[b.state]) return STATE_RANK[a.state] - STATE_RANK[b.state]
+  if (a.trigger === 'meter' && b.trigger === 'meter') return (a.meterPct ?? 0) - (b.meterPct ?? 0)
+  if (a.trigger !== b.trigger) return a.trigger === 'meter' ? 1 : -1
+  return a.daysUntil - b.daysUntil
+}
+
 export function getSchedule(db: Db): ScheduleRow[] {
   const today = todayIso()
-  const rows = db.prepare(`${PLAN_SELECT} ORDER BY p.next_due ASC`).all() as PlanQueryRow[]
-  return rows.map((r) => toScheduleRow(r, today))
+  const rows = db.prepare(PLAN_SELECT).all() as PlanQueryRow[]
+  return rows.map((r) => toScheduleRow(r, today)).sort(byUrgency)
 }
 
 export function getSummary(db: Db): MaintenanceSummary {
@@ -99,6 +150,7 @@ export function getAssets(db: Db): AssetRow[] {
   const rows = db
     .prepare(
       `SELECT a.id, a.tag, a.name, a.line, a.criticality, a.commissioned,
+              a.runtime_hours, a.cycle_count,
               COUNT(p.id) AS plan_count,
               MIN(p.next_due) AS next_due,
               MAX(p.last_done) AS last_done
@@ -114,6 +166,8 @@ export function getAssets(db: Db): AssetRow[] {
     line: string
     criticality: string
     commissioned: string
+    runtime_hours: number
+    cycle_count: number
     plan_count: number
     next_due: string | null
     last_done: string | null
@@ -129,6 +183,8 @@ export function getAssets(db: Db): AssetRow[] {
       criticality: r.criticality,
       commissioned: r.commissioned,
       planCount: r.plan_count,
+      runtimeHours: r.runtime_hours,
+      cycleCount: r.cycle_count,
       nextDue: r.next_due,
       lastDone: r.last_done,
       daysUntil,
@@ -190,13 +246,27 @@ export interface CompletionResult {
  */
 export function completePlan(db: Db, planId: number, completedBy = 'Operator'): CompletionResult {
   const today = todayIso()
-  const plan = db.prepare('SELECT * FROM pm_plans WHERE id = ?').get(planId) as
+  const plan = db
+    .prepare(
+      `SELECT p.id, p.asset_id, p.next_due, p.interval_days, p.est_hours,
+              p.trigger_type, p.meter_unit, p.meter_interval, p.meter_last,
+              a.runtime_hours, a.cycle_count
+       FROM pm_plans p JOIN assets a ON a.id = p.asset_id
+       WHERE p.id = ?`
+    )
+    .get(planId) as
     | {
         id: number
         asset_id: number
         next_due: string
         interval_days: number
         est_hours: number
+        trigger_type: 'calendar' | 'meter'
+        meter_unit: 'hours' | 'cycles' | null
+        meter_interval: number | null
+        meter_last: number | null
+        runtime_hours: number
+        cycle_count: number
       }
     | undefined
 
@@ -204,7 +274,16 @@ export function completePlan(db: Db, planId: number, completedBy = 'Operator'): 
     return { ok: false, planId, completedAt: today, nextDue: today, onTime: false, error: 'Plan not found' }
   }
 
-  const onTime = daysBetween(today, plan.next_due) >= 0
+  const isMeter = plan.trigger_type === 'meter'
+  const currentMeter = plan.meter_unit === 'cycles' ? plan.cycle_count : plan.runtime_hours
+  const remaining =
+    isMeter && plan.meter_interval != null && plan.meter_last != null
+      ? plan.meter_last + plan.meter_interval - currentMeter
+      : null
+
+  const onTime = isMeter ? (remaining ?? 0) >= 0 : daysBetween(today, plan.next_due) >= 0
+  // Calendar plans roll by their day interval; meter plans re-baseline to the current reading,
+  // which is what makes the next due state correct the moment the asset runs again.
   const nextDue = addDays(today, plan.interval_days)
 
   db.exec('BEGIN')
@@ -215,7 +294,17 @@ export function completePlan(db: Db, planId: number, completedBy = 'Operator'): 
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(planId, plan.asset_id, today, plan.next_due, completedBy, plan.est_hours, onTime ? 1 : 0, null, 'sim')
 
-    db.prepare('UPDATE pm_plans SET last_done = ?, next_due = ? WHERE id = ?').run(today, nextDue, planId)
+    if (isMeter) {
+      db.prepare('UPDATE pm_plans SET meter_last = ?, last_done = ?, next_due = ? WHERE id = ?').run(
+        currentMeter,
+        today,
+        nextDue,
+        planId
+      )
+    } else {
+      db.prepare('UPDATE pm_plans SET last_done = ?, next_due = ? WHERE id = ?').run(today, nextDue, planId)
+    }
+
     db.exec('COMMIT')
   } catch (err) {
     db.exec('ROLLBACK')

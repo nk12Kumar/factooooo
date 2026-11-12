@@ -48,19 +48,22 @@ interface AssetSeed {
   line: string
   criticality: 'critical' | 'high' | 'medium' | 'low'
   commissioned: string
+  /** simulated runtime hours and cycle count — the meters usage-based plans measure against */
+  hours: number
+  cycles: number
 }
 
 const ASSETS: AssetSeed[] = [
-  { tag: 'CNC-01', name: 'Vertical machining centre 1', line: 'Line A · Machining', criticality: 'critical', commissioned: '2018-04-11' },
-  { tag: 'CNC-02', name: 'Vertical machining centre 2', line: 'Line A · Machining', criticality: 'high', commissioned: '2019-09-02' },
-  { tag: 'CNC-03', name: 'CNC turning centre', line: 'Line A · Machining', criticality: 'high', commissioned: '2021-02-15' },
-  { tag: 'PRS-01', name: 'Hydraulic press 400 t', line: 'Line B · Forming', criticality: 'critical', commissioned: '2016-06-30' },
-  { tag: 'PRS-02', name: 'Hydraulic press 250 t', line: 'Line B · Forming', criticality: 'medium', commissioned: '2020-11-19' },
-  { tag: 'ASM-01', name: 'Assembly station 1', line: 'Line C · Assembly', criticality: 'medium', commissioned: '2022-03-07' },
-  { tag: 'ASM-02', name: 'Assembly station 2', line: 'Line C · Assembly', criticality: 'low', commissioned: '2022-03-07' },
-  { tag: 'HYD-01', name: 'Central hydraulic unit', line: 'Utilities', criticality: 'critical', commissioned: '2015-01-22' },
-  { tag: 'CMP-01', name: 'Screw compressor', line: 'Utilities', criticality: 'high', commissioned: '2017-08-14' },
-  { tag: 'CNV-01', name: 'Main conveyor', line: 'Line C · Assembly', criticality: 'medium', commissioned: '2019-05-05' }
+  { tag: 'CNC-01', name: 'Vertical machining centre 1', line: 'Line A · Machining', criticality: 'critical', commissioned: '2018-04-11', hours: 4210, cycles: 184000 },
+  { tag: 'CNC-02', name: 'Vertical machining centre 2', line: 'Line A · Machining', criticality: 'high', commissioned: '2019-09-02', hours: 3180, cycles: 96000 },
+  { tag: 'CNC-03', name: 'CNC turning centre', line: 'Line A · Machining', criticality: 'high', commissioned: '2021-02-15', hours: 1960, cycles: 74000 },
+  { tag: 'PRS-01', name: 'Hydraulic press 400 t', line: 'Line B · Forming', criticality: 'critical', commissioned: '2016-06-30', hours: 8940, cycles: 512000 },
+  { tag: 'PRS-02', name: 'Hydraulic press 250 t', line: 'Line B · Forming', criticality: 'medium', commissioned: '2020-11-19', hours: 5120, cycles: 288000 },
+  { tag: 'ASM-01', name: 'Assembly station 1', line: 'Line C · Assembly', criticality: 'medium', commissioned: '2022-03-07', hours: 2240, cycles: 0 },
+  { tag: 'ASM-02', name: 'Assembly station 2', line: 'Line C · Assembly', criticality: 'low', commissioned: '2022-03-07', hours: 2180, cycles: 0 },
+  { tag: 'HYD-01', name: 'Central hydraulic unit', line: 'Utilities', criticality: 'critical', commissioned: '2015-01-22', hours: 15200, cycles: 0 },
+  { tag: 'CMP-01', name: 'Screw compressor', line: 'Utilities', criticality: 'high', commissioned: '2017-08-14', hours: 11400, cycles: 0 },
+  { tag: 'CNV-01', name: 'Main conveyor', line: 'Line C · Assembly', criticality: 'medium', commissioned: '2019-05-05', hours: 6700, cycles: 0 }
 ]
 
 const TECHS = ['M. Reuter', 'A. Kaur', 'T. Okonkwo', 'S. Ferrari', 'J. Novák', 'R. Chen']
@@ -74,6 +77,8 @@ interface PlanSeed {
   priority: 'critical' | 'high' | 'medium' | 'low'
   /** target days from today until the next due date (negative = overdue) */
   offset: number
+  /** when present the plan is usage-based: due after this many units of runtime or cycles */
+  meter?: { unit: 'hours' | 'cycles'; interval: number; last: number }
   notes?: string
 }
 
@@ -82,12 +87,12 @@ const PLANS: PlanSeed[] = [
   { asset: 'CNC-01', title: 'Way lubrication & chip conveyor clean', code: 'PM-LUB-01', interval: 14, hours: 1.5, priority: 'high', offset: -4, notes: 'Check way lube reservoir level and top up with ISO VG 68.' },
   { asset: 'CNC-01', title: 'Coolant concentration & tank clean', code: 'PM-CLT-02', interval: 30, hours: 2, priority: 'medium', offset: 3 },
   { asset: 'CNC-01', title: 'Spindle runout and taper inspection', code: 'PM-SPD-03', interval: 90, hours: 3.5, priority: 'critical', offset: 21 },
-  { asset: 'CNC-01', title: 'Ball screw backlash measurement', code: 'PM-BSC-04', interval: 180, hours: 4, priority: 'high', offset: 63 },
+  { asset: 'CNC-01', title: 'Ball screw backlash measurement', code: 'PM-BSC-04', interval: 180, hours: 4, priority: 'high', offset: 63, meter: { unit: 'hours', interval: 500, last: 4000 } },
 
   // CNC-02
   { asset: 'CNC-02', title: 'Way lubrication service', code: 'PM-LUB-01', interval: 14, hours: 1.5, priority: 'high', offset: 1 },
   { asset: 'CNC-02', title: 'Coolant concentration & tank clean', code: 'PM-CLT-02', interval: 30, hours: 2, priority: 'medium', offset: 11 },
-  { asset: 'CNC-02', title: 'Tool changer alignment check', code: 'PM-ATC-05', interval: 90, hours: 2.5, priority: 'medium', offset: -9, notes: 'Two tool-change faults logged last week.' },
+  { asset: 'CNC-02', title: 'Tool changer alignment check', code: 'PM-ATC-05', interval: 90, hours: 2.5, priority: 'medium', offset: -9, meter: { unit: 'cycles', interval: 5000, last: 92500 }, notes: 'Two tool-change faults logged last week.' },
 
   // CNC-03
   { asset: 'CNC-03', title: 'Turret index repeatability check', code: 'PM-TRT-06', interval: 60, hours: 2, priority: 'high', offset: 6 },
@@ -96,7 +101,7 @@ const PLANS: PlanSeed[] = [
 
   // PRS-01
   { asset: 'PRS-01', title: 'Hydraulic oil analysis & filter change', code: 'PM-HYD-10', interval: 90, hours: 3, priority: 'critical', offset: -12, notes: 'Last oil sample showed rising particle count.' },
-  { asset: 'PRS-01', title: 'Ram guide lubrication', code: 'PM-RAM-11', interval: 14, hours: 1, priority: 'high', offset: 2 },
+  { asset: 'PRS-01', title: 'Ram guide lubrication', code: 'PM-RAM-11', interval: 14, hours: 1, priority: 'high', offset: 2, meter: { unit: 'cycles', interval: 50000, last: 460000 } },
   { asset: 'PRS-01', title: 'Safety circuit & light curtain test', code: 'PM-SAF-12', interval: 30, hours: 1.5, priority: 'critical', offset: 9 },
 
   // PRS-02
@@ -112,12 +117,12 @@ const PLANS: PlanSeed[] = [
   { asset: 'ASM-02', title: 'Label printer service', code: 'PM-LBL-22', interval: 180, hours: 1, priority: 'low', offset: 70 },
 
   // HYD-01
-  { asset: 'HYD-01', title: 'Pump pressure & accumulator test', code: 'PM-ACC-30', interval: 30, hours: 2.5, priority: 'critical', offset: -6 },
+  { asset: 'HYD-01', title: 'Pump pressure & accumulator test', code: 'PM-ACC-30', interval: 30, hours: 2.5, priority: 'critical', offset: -6, meter: { unit: 'hours', interval: 1000, last: 14300 } },
   { asset: 'HYD-01', title: 'Oil level & temperature log', code: 'PM-OIL-31', interval: 7, hours: 0.5, priority: 'high', offset: 0, notes: 'Daily-adjacent check, keep first thing in the shift.' },
   { asset: 'HYD-01', title: 'Cooler cleaning', code: 'PM-CLR-32', interval: 180, hours: 3, priority: 'medium', offset: 55 },
 
   // CMP-01
-  { asset: 'CMP-01', title: 'Air intake filter replacement', code: 'PM-AIR-40', interval: 60, hours: 1.5, priority: 'high', offset: -1 },
+  { asset: 'CMP-01', title: 'Air intake filter replacement', code: 'PM-AIR-40', interval: 60, hours: 1.5, priority: 'high', offset: -1, meter: { unit: 'hours', interval: 2000, last: 10200 } },
   { asset: 'CMP-01', title: 'Oil separator change', code: 'PM-SEP-41', interval: 180, hours: 3, priority: 'medium', offset: 40 },
   { asset: 'CMP-01', title: 'Pressure relief valve test', code: 'PM-PRV-42', interval: 365, hours: 2, priority: 'high', offset: 75 },
 
@@ -135,18 +140,19 @@ export function seedDemoData(db: Db): void {
     db.exec('DELETE FROM maintenance_history; DELETE FROM pm_plans; DELETE FROM assets;')
 
     const insertAsset = db.prepare(
-      'INSERT INTO assets (tag, name, line, criticality, commissioned, source) VALUES (?, ?, ?, ?, ?, ?)'
+      'INSERT INTO assets (tag, name, line, criticality, commissioned, runtime_hours, cycle_count, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     )
     const assetIds = new Map<string, number>()
     for (const a of ASSETS) {
-      const res = insertAsset.run(a.tag, a.name, a.line, a.criticality, a.commissioned, 'sim')
+      const res = insertAsset.run(a.tag, a.name, a.line, a.criticality, a.commissioned, a.hours, a.cycles, 'sim')
       assetIds.set(a.tag, Number(res.lastInsertRowid))
     }
 
     const insertPlan = db.prepare(
       `INSERT INTO pm_plans
-         (asset_id, title, task_code, interval_days, est_hours, assigned_to, priority, last_done, next_due, notes, source)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         (asset_id, title, task_code, trigger_type, interval_days, meter_unit, meter_interval, meter_last,
+          est_hours, assigned_to, priority, last_done, next_due, notes, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     const insertHistory = db.prepare(
       `INSERT INTO maintenance_history
@@ -166,7 +172,11 @@ export function seedDemoData(db: Db): void {
         assetId,
         p.title,
         p.code,
+        p.meter ? 'meter' : 'calendar',
         p.interval,
+        p.meter?.unit ?? null,
+        p.meter?.interval ?? null,
+        p.meter?.last ?? null,
         p.hours,
         tech,
         p.priority,

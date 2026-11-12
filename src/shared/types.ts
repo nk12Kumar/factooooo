@@ -71,6 +71,8 @@ export interface FactoooooApi {
 /* ---------------------------------------------------------------- maintenance domain */
 
 export type PlanState = 'overdue' | 'due-soon' | 'scheduled'
+export type PlanTrigger = 'calendar' | 'meter'
+export type MeterUnit = 'hours' | 'cycles'
 
 export interface MaintenanceSummary {
   overdue: number
@@ -98,7 +100,17 @@ export interface ScheduleRow {
   criticality: string
   title: string
   taskCode: string
+  /** calendar = due by date, meter = due by asset runtime hours / cycles */
+  trigger: PlanTrigger
   intervalDays: number
+  meterUnit: MeterUnit | null
+  meterInterval: number | null
+  /** current reading of the asset meter at the time of the query */
+  meterCurrent: number | null
+  /** units left until the plan is due; negative when overdue */
+  meterRemaining: number | null
+  /** remaining fraction of the interval, 0..1 */
+  meterPct: number | null
   estHours: number
   assignedTo: string
   priority: string
@@ -118,6 +130,8 @@ export interface AssetRow {
   criticality: string
   commissioned: string
   planCount: number
+  runtimeHours: number
+  cycleCount: number
   nextDue: string | null
   lastDone: string | null
   daysUntil: number | null
