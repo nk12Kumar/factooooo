@@ -156,6 +156,42 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   await js(`document.querySelector('[data-testid="sidebar-toggle"]').click()`)
   await wait(420)
 
+  // 8. Guide assistant: opens from the title bar, answers with a citation, closes on Escape
+  await js(`document.querySelector('[data-testid="guide-open"]').click()`)
+  await wait(300)
+  const paletteOpen = await js(`!!document.querySelector('[data-testid="guide-palette"]')`)
+  checks.push({ name: 'guide assistant opens', ok: paletteOpen === true, detail: `palette ${paletteOpen ? 'visible' : 'MISSING'}` })
+
+  await js(`(() => {
+    const el = document.querySelector('[data-testid="guide-input"]')
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+    setter.call(el, 'spindle runout out of tolerance')
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    return true
+  })()`)
+  await wait(700)
+  const results = await js(`document.querySelectorAll('[data-testid="guide-result"]').length`)
+  const cited = await js(`(document.querySelector('[data-testid="guide-result"]')?.textContent ?? '').includes('GD-')`)
+  const labelled = await js(
+    `document.body.textContent.includes('not manufacturer documentation')`
+  )
+  checks.push({
+    name: 'guide answer returns cited procedure',
+    ok: results >= 1 && cited === true,
+    detail: `${results} sections, citation ${cited ? 'present' : 'MISSING'}`
+  })
+  checks.push({
+    name: 'guide answers are labelled as bundled examples',
+    ok: labelled === true,
+    detail: labelled ? 'disclaimer visible' : 'disclaimer MISSING'
+  })
+  await shot('05-guide-assistant')
+
+  await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+  await wait(350)
+  const closed = await js(`!document.querySelector('[data-testid="guide-palette"]')`)
+  checks.push({ name: 'Escape closes the guide panel', ok: closed === true, detail: `closed=${closed}` })
+
   // 9. Window control IPC round-trip
   const maxState = await js(`window.factooooo.win.isMaximized()`)
   checks.push({ name: 'window IPC round-trip', ok: typeof maxState === 'boolean', detail: `isMaximized=${maxState}` })

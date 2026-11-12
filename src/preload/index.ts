@@ -14,6 +14,10 @@ const api: FactoooooApi = {
     complete: (planId: number) => ipcRenderer.invoke('maintenance:complete', planId),
     resetDemo: () => ipcRenderer.invoke('maintenance:reset-demo')
   },
+  assistant: {
+    search: (query: string, assetTag?: string) => ipcRenderer.invoke('assistant:search', query, assetTag),
+    suggestions: () => ipcRenderer.invoke('assistant:suggestions')
+  },
   win: {
     minimize: () => ipcRenderer.invoke('window:minimize'),
     toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),
