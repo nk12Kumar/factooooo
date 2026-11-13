@@ -1,6 +1,6 @@
 {
   "name": "factooooo",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Factooooo - Industrial monitoring and management desktop application",
   "main": "./out/main/index.js",
   "author": "Factooooo",
@@ -11,12 +11,12 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "verify": "npm run typecheck && electron-vite build && electron . --selftest=./.selftest-out",
+    "test": "vitest run",
+    "verify": "npm run typecheck && npm run test && electron-vite build && electron . --selftest=./.selftest-out",
     "icon": "python scripts/make-icon.py",
     "build:dir": "electron-vite build && electron-builder --win --x64 --dir",
     "build:win": "electron-vite build && electron-builder --win --x64"
   },
-  "dependencies": {},
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-table": "9.3.1",
@@ -38,6 +38,7 @@
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "vite": "8.3.8",
+    "vitest": "^5.1.0",
     "zustand": "5.1.0"
   }
 }
