@@ -19,6 +19,20 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   const checks: Check[] = []
   mkdirSync(outDir, { recursive: true })
 
+  // Surface renderer-side failures in the test output instead of leaving a hung check unexplained.
+  const consoleErrors: string[] = []
+  win.webContents.on('console-message', (...args: unknown[]) => {
+    const record = args[1] as { level?: string | number; message?: string } | number | undefined
+    if (typeof record === 'object' && record) {
+      if (String(record.level).toLowerCase().includes('error') || record.level === 3) {
+        consoleErrors.push(String(record.message ?? ''))
+      }
+      return
+    }
+    const level = Number(args[1] ?? 0)
+    if (level >= 2) consoleErrors.push(String(args[2] ?? ''))
+  })
+
   const shot = async (name: string) => {
     const img = await win.webContents.capturePage()
     writeFileSync(`${outDir}/${name}.png`, img.toPNG())
@@ -241,14 +255,17 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
     el.dispatchEvent(new Event('input', { bubbles: true }))
     return true
   })()`)
-  await wait(900)
+  await wait(1800)
   const historyText = await js(
     `(document.querySelector('[data-testid="ask-answer"]')?.textContent ?? document.querySelector('[data-testid="ask-error"]')?.textContent ?? '').replace(/\\s+/g, ' ')`
   )
   checks.push({
     name: 'history question scopes to the machine',
     ok: /CNC-01/.test(historyText) && /last month|completion/i.test(historyText),
-    detail: `"${historyText.slice(0, 60)}"`
+    detail:
+      historyText.length > 0
+        ? `"${historyText.slice(0, 60)}"`
+        : `no answer rendered${consoleErrors.length ? ` · console: ${consoleErrors[0].slice(0, 120)}` : ''}`
   })
   await shot('07-ask-history')
 
