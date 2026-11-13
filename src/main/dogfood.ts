@@ -69,6 +69,10 @@ export async function runDogfood(win: BrowserWindow, outDir: string): Promise<Fi
     return true
   })()`)
 
+  // The exploratory probes below target the classic workspace; the app now opens on the dashboard.
+  await js(`document.querySelector('[data-nav-primary]')?.click()`)
+  await wait(800)
+
   const errors = async () => {
     const pageErrors = ((await js(`window.__qa || []`)) as string[]) ?? []
     return [...consoleErrors, ...pageErrors].filter(Boolean)

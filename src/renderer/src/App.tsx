@@ -5,6 +5,7 @@ import StatusStrip from '@/components/StatusStrip'
 import ErrorBoundary from '@/components/ErrorBoundary'
 import Maintenance from '@/pages/Maintenance'
 import Dashboard from '@/pages/Dashboard'
+import Tasks from '@/pages/Tasks'
 import { useSystemInfo } from '@/hooks/useSystemInfo'
 import { useUi } from '@/store/ui'
 
@@ -39,9 +40,11 @@ export default function App() {
         <div className="flex min-h-0 flex-1">
           <Sidebar view={view} onView={setView} />
           <main
-            className={`min-w-0 flex-1 overflow-y-auto ${view === 'dashboard' ? 'bg-slate-50' : 'bg-void'}`}
+            className={`min-w-0 flex-1 overflow-y-auto ${view === 'legacy' ? 'bg-void' : 'bg-slate-50'}`}
           >
-            {view === 'dashboard' ? <Dashboard /> : <Maintenance />}
+            {view === 'dashboard' && <Dashboard />}
+            {view === 'tasks' && <Tasks />}
+            {view === 'legacy' && <Maintenance />}
           </main>
         </div>
         <StatusStrip info={info} />

@@ -48,7 +48,7 @@ export default function TitleBar() {
           DEMO-PLANT-01
         </span>
         <ChevronRight size={12} className="text-ink-mute/60" />
-        <span className="text-ink-dim">Planned Maintenance</span>
+        <span className="text-ink-dim">Maintenance Management</span>
       </div>
 
       <button

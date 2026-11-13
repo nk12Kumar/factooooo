@@ -331,9 +331,9 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
 
   // 10d. Rankings: a lead's question, answered from the same rows the table shows
   await js(`document.querySelector('[data-testid="guide-open"]').click()`)
-  await wait(350)
+  await wait(800)
   await typeInto('top 3 machines by overdue jobs')
-  await wait(1900)
+  await wait(2400)
   const rankText = await js(
     `(document.querySelector('[data-testid="ask-answer"]')?.textContent ?? '').replace(/\\\\s+/g, ' ')`
   )
@@ -549,6 +549,84 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
     detail: `${stats?.completed} of ${stats?.total} completed (${stats?.pct}%), overdue ${stats?.overdue}`
   })
   await shot('11-dashboard')
+
+  // 12. Task management: create, validate, and delete a real task
+  await js(`document.querySelector('[data-nav-tasks]')?.click()`)
+  await wait(900)
+  const rowsBefore = await js(`document.querySelectorAll('[data-testid="task-row"]').length`)
+
+  await js(`document.querySelector('[data-testid="task-new"]')?.click()`)
+  await wait(450)
+  // Saving an empty form must be refused with a readable message, not a crash.
+  await js(`document.querySelector('[data-testid="task-save"]')?.click()`)
+  await wait(700)
+  const emptyError = await js(`document.querySelector('[data-testid="task-error"]')?.textContent ?? ''`)
+
+  const setField = (selector: string, value: string, isSelect = false) =>
+    js(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)})
+      if (!el) return false
+      const proto = ${isSelect} ? HTMLSelectElement.prototype : HTMLInputElement.prototype
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value').set
+      setter.call(el, ${JSON.stringify(value)})
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+      el.dispatchEvent(new Event('change', { bubbles: true }))
+      return true
+    })()`)
+
+  const firstMachine = await js(
+    `document.querySelector('[data-testid="task-field-machine"]')?.options?.[1]?.value ?? ''`
+  )
+  const day = (offset: number) => {
+    const d = new Date()
+    d.setUTCDate(d.getUTCDate() + offset)
+    return d.toISOString().slice(0, 10)
+  }
+
+  await setField('[data-testid="task-field-title"]', 'QA created task')
+  await setField('[data-testid="task-field-machine"]', String(firstMachine), true)
+  await setField('[data-testid="task-field-planned-start"]', day(0))
+  await setField('[data-testid="task-field-planned-end"]', day(4))
+  await js(`document.querySelector('[data-testid="task-save"]')?.click()`)
+  await wait(1100)
+
+  const rowsAfterCreate = await js(`document.querySelectorAll('[data-testid="task-row"]').length`)
+  const createdVisible = await js(
+    `(document.querySelector('[data-testid="tasks-page"]')?.textContent ?? '').includes('QA created task')`
+  )
+
+  checks.push({
+    name: 'a task cannot be saved without the required fields',
+    ok:
+      /choose the machine|at least 3 characters/i.test(String(emptyError)) &&
+      !/Error invoking|IpcInputError|TypeError/i.test(String(emptyError)),
+    detail: `refused with "${String(emptyError).replace(/\s+/g, ' ').slice(0, 60)}"`
+  })
+  checks.push({
+    name: 'a new task can be created and appears in the list',
+    ok: createdVisible === true && Number(rowsAfterCreate) === Number(rowsBefore) + 1,
+    detail: `${rowsBefore} → ${rowsAfterCreate} rows, title visible: ${createdVisible}`
+  })
+
+  // Delete it again, so the demonstration data is untouched.
+  await js(`(() => {
+    const row = [...document.querySelectorAll('[data-testid="task-row"]')]
+      .find(r => (r.textContent || '').includes('QA created task'))
+    row?.querySelector('[data-testid="task-delete"]')?.click()
+    return !!row
+  })()`)
+  await wait(500)
+  const deleteDialog = await js(`!!document.querySelector('[data-testid="delete-dialog"]')`)
+  await js(`document.querySelector('[data-testid="task-delete-confirm"]')?.click()`)
+  await wait(1000)
+  const rowsAfterDelete = await js(`document.querySelectorAll('[data-testid="task-row"]').length`)
+
+  checks.push({
+    name: 'deleting a task asks first, then removes it',
+    ok: deleteDialog === true && Number(rowsAfterDelete) === Number(rowsBefore),
+    detail: `dialog ${deleteDialog}, rows back to ${rowsAfterDelete}`
+  })
+  await shot('12-tasks')
 
   // 9. Window control IPC round-trip
   const maxState = await js(`window.factooooo.win.isMaximized()`)
