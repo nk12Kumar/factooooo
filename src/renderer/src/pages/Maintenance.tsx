@@ -49,6 +49,7 @@ export default function Maintenance() {
   const [filter, setFilter] = useState<Filter>('all')
   const [toast, setToast] = useState<string | null>(null)
   const [systemInfo, setSystemInfo] = useState('')
+  const [confirmReset, setConfirmReset] = useState(false)
 
   // A result chosen in the palette becomes a place: switch to the right tab, mark the row, and let
   // the palette close behind it.
@@ -83,7 +84,11 @@ export default function Maintenance() {
 
   const onComplete = async (planId: number) => {
     const res = await complete(planId)
-    if (res?.ok) setToast(`Job recorded · next due ${fmtDate(res.nextDue)}${res.onTime ? '' : ' · completed late'}`)
+    if (res?.ok) {
+      setToast(`Job recorded · next due ${fmtDate(res.nextDue)}${res.onTime ? '' : ' · completed late'}`)
+    } else if (res?.error && !/Already recorded/.test(res.error)) {
+      setToast(null)
+    }
   }
 
   const onDefer = async (planId: number, days: number, reason: string) => {
@@ -279,7 +284,8 @@ export default function Maintenance() {
         <span className="h-3 w-px bg-line" aria-hidden="true" />
         <span className="num truncate">{systemInfo}</span>
         <button
-          onClick={reset}
+          onClick={() => setConfirmReset(true)}
+          data-testid="reset-demo"
           className="ml-auto flex items-center gap-1.5 rounded border border-line px-2 py-1 text-[10px] text-ink-mute transition-colors hover:border-line-strong hover:text-ink-dim"
           title="Restore the demonstration dataset to its original state"
         >
@@ -287,6 +293,44 @@ export default function Maintenance() {
           Reset demo data
         </button>
       </div>
+      {/* Destructive action: a single click used to erase history with no way back. */}
+      {confirmReset && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-void/70 px-4 backdrop-blur-sm">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="reset-title"
+            data-testid="reset-dialog"
+            className="w-full max-w-[420px] rounded-xl border border-line-strong bg-panel p-5 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.8)]"
+          >
+            <h2 id="reset-title" className="text-[14px] font-semibold text-ink">
+              Reset the demonstration data?
+            </h2>
+            <p className="mt-2 text-[12px] leading-relaxed text-ink-dim">
+              This deletes every completion, deferral, skip and meter reading in this database and puts the
+              demonstration plant back as it was. There is no undo, and no backup is taken.
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                onClick={() => setConfirmReset(false)}
+                className="rounded border border-line px-3 py-1.5 text-[11.5px] text-ink-mute hover:text-ink-dim"
+              >
+                Keep my data
+              </button>
+              <button
+                onClick={() => {
+                  setConfirmReset(false)
+                  void reset()
+                }}
+                data-testid="reset-confirm"
+                className="rounded border border-danger/40 bg-danger/[0.1] px-3 py-1.5 text-[11.5px] font-medium text-danger hover:bg-danger/15"
+              >
+                Reset everything
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
