@@ -324,6 +324,38 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   })
   await shot('07-lookup-navigation')
 
+  // 10d. Rankings: a lead's question, answered from the same rows the table shows
+  await js(`document.querySelector('[data-testid="guide-open"]').click()`)
+  await wait(350)
+  await typeInto('top 3 machines by overdue jobs')
+  await wait(1900)
+  const rankText = await js(
+    `(document.querySelector('[data-testid="ask-answer"]')?.textContent ?? '').replace(/\\\\s+/g, ' ')`
+  )
+  checks.push({
+    name: 'ranking questions return aggregates',
+    ok: /Overdue jobs/i.test(rankText) && /Overdue hours/i.test(rankText),
+    detail: `answer "${String(rankText).slice(0, 60)}"`
+  })
+
+  // 10e. A KPI can explain itself
+  await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+  await wait(400)
+  await js(`document.querySelector('[data-testid="kpi-explain"]')?.click()`)
+  await wait(1800)
+  const seeded = await js(`document.querySelector('[data-testid="guide-input"]')?.value ?? ''`)
+  const explainText = await js(
+    `(document.querySelector('[data-testid="ask-answer"]')?.textContent ?? '').replace(/\\\\s+/g, ' ')`
+  )
+  checks.push({
+    name: 'a KPI explains its own number',
+    ok: seeded.toLowerCase().includes('overdue') && explainText.length > 10,
+    detail: `seeded "${String(seeded).slice(0, 34)}", answer "${String(explainText).slice(0, 34)}"`
+  })
+  await shot('08-kpi-explained')
+  await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+  await wait(300)
+
   // 7b. The Today worklist: the shift view, and the three ways a job can be resolved
   await js(
     `[...document.querySelectorAll('button[role="tab"]')].find(b => b.textContent?.startsWith('Today'))?.click()`

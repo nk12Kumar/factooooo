@@ -54,6 +54,7 @@ export default function Maintenance() {
   // the palette close behind it.
   const focus = useUi((s) => s.focus)
   const clearFocus = useUi((s) => s.clearFocus)
+  const openPalette = useUi((s) => s.openPalette)
   const [highlight, setHighlight] = useState<{ kind: 'asset' | 'plan'; id: number } | null>(null)
 
   useEffect(() => {
@@ -167,6 +168,7 @@ export default function Maintenance() {
           sub={summary ? `${summary.overdueHours} h of work past due` : 'loading'}
           tone={summary && summary.overdue > 0 ? 'danger' : 'neutral'}
           icon={AlertTriangle}
+          onExplain={() => openPalette(null, 'which jobs are overdue')}
         />
         <Kpi
           label="Due next 7 days"
@@ -175,6 +177,7 @@ export default function Maintenance() {
           sub={summary ? `${summary.plannedHours7} h planned · ${summary.dueToday} due today` : 'loading'}
           tone={summary && summary.due7 > 0 ? 'amber' : 'neutral'}
           icon={CalendarClock}
+          onExplain={() => openPalette(null, 'what is due in the next 7 days')}
         />
         <Kpi
           label="On-time compliance · 90 d"
@@ -183,6 +186,7 @@ export default function Maintenance() {
           sub={summary ? `${summary.scheduledSampled} scheduled jobs in window` : 'loading'}
           tone="teal"
           icon={ShieldCheck}
+          onExplain={() => openPalette(null, 'on-time compliance in the last 90 days')}
         />
         <Kpi
           label="Plan coverage"

@@ -12,7 +12,9 @@ interface UiState {
   toggleSidebar: () => void
   paletteOpen: boolean
   paletteScope: string | null
-  openPalette: (scope?: string | null) => void
+  /** a question to pre-fill when the palette is opened from somewhere specific */
+  paletteSeed: string | null
+  openPalette: (scope?: string | null, seed?: string | null) => void
   closePalette: () => void
   /** set by the palette when a result is chosen, consumed by the workspace */
   focus: FocusTarget | null
@@ -25,8 +27,9 @@ export const useUi = create<UiState>((set) => ({
   toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
   paletteOpen: false,
   paletteScope: null,
-  openPalette: (scope = null) => set({ paletteOpen: true, paletteScope: scope }),
-  closePalette: () => set({ paletteOpen: false, paletteScope: null }),
+  paletteSeed: null,
+  openPalette: (scope = null, seed = null) => set({ paletteOpen: true, paletteScope: scope, paletteSeed: seed }),
+  closePalette: () => set({ paletteOpen: false, paletteScope: null, paletteSeed: null }),
   focus: null,
   focusOn: (kind, id) => set({ focus: { kind, id, at: Date.now() }, paletteOpen: false, paletteScope: null }),
   clearFocus: () => set({ focus: null })

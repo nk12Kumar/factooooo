@@ -12,7 +12,7 @@ import { addDays, isoOf, mondayOf, monthBounds, todayIso } from '../lib/dates'
  * UI uses, which is what stops the assistant disagreeing with the screen.
  */
 
-type Intent = 'overdue' | 'due' | 'history' | 'compliance' | 'asset' | 'events'
+type Intent = 'overdue' | 'due' | 'history' | 'compliance' | 'asset' | 'events' | 'aggregate'
 
 interface Window {
   from: string
@@ -91,6 +91,15 @@ function detectIntent(q: string): Intent | null {
   // falls through to the guide search instead of returning an empty table.
   if (/\b(deferred?|deferrals?|postpon\w*|reschedul\w*|skipped?|skips?|reasons?|audit|trail|event log)\b/.test(q)) {
     return 'events'
+  }
+  // Ranking questions before the plain list questions: "top machines by overdue hours" is an
+  // aggregation, even though it contains the word overdue.
+  if (
+    /\b(top|most|highest|worst|best|ranking?|rank|average|avg|mean|who (?:completed|did|completes|does the most)|per (?:machine|asset|technician|tech|line|task)s?)\b/.test(
+      q
+    )
+  ) {
+    return 'aggregate'
   }
   if (/\b(compliance|on[-\s]?time|performance|rate|kpi)\b/.test(q)) return 'compliance'
   if (/\b(history|completed|complete[d]?|done|serviced|serviced last|when was|last service|log)\b/.test(q)) return 'history'
@@ -257,6 +266,146 @@ export function askDatabase(db: Db, query: string, scope?: string): AskAnswer {
     }
   }
 
+  /* ------------------------------------------------------------------ rankings */
+  if (intent === 'aggregate') {
+    const win = resolveWindow(q, 90)
+    const limitMatch = q.match(/\btop\s+(\d{1,2})\b/)
+    const limit = Math.min(Math.max(Number(limitMatch?.[1] ?? 5), 1), 25)
+    const round1 = (n: number) => Math.round(n * 10) / 10
+
+    // Who is doing the work
+    if (/\b(technicians?|tech|who (?:completed|did|completes|does the most))\b/.test(q)) {
+      const rows = db
+        .prepare(
+          `SELECT h.completed_by AS who, COUNT(*) AS jobs, SUM(h.hours) AS hours, SUM(h.on_time) AS onTime
+           FROM maintenance_history h
+           WHERE h.completed_at BETWEEN ? AND ?
+           GROUP BY h.completed_by
+           ORDER BY jobs DESC, hours DESC
+           LIMIT ?`
+        )
+        .all(win.from, win.to, limit) as { who: string; jobs: number; hours: number; onTime: number }[]
+
+      const total = rows.reduce((s, r) => s + r.jobs, 0)
+      const top = rows[0]
+      return {
+        kind: 'data',
+        title:
+          rows.length === 0
+            ? `No completions recorded in ${win.label}`
+            : `${rows.length} technician${rows.length === 1 ? '' : 's'} recorded ${total} job${total === 1 ? '' : 's'} in ${win.label}`,
+        summary: top
+          ? `${top.who} leads with ${top.jobs} completions and ${round1(top.hours)} h booked. Ranked by jobs completed, then hours.`
+          : `Nothing in maintenance_history between ${win.from} and ${win.to}.`,
+        filter: `maintenance_history grouped by technician · ${win.label}`,
+        sql: `SELECT completed_by, COUNT(*), SUM(hours) FROM maintenance_history WHERE completed_at BETWEEN '${win.from}' AND '${win.to}' GROUP BY completed_by ORDER BY COUNT(*) DESC LIMIT ${limit}`,
+        columns: ['Technician', 'Jobs', 'Hours', 'On time %'],
+        rows: rows.map((r) => [
+          r.who,
+          r.jobs,
+          round1(r.hours),
+          r.jobs > 0 ? round1((r.onTime / r.jobs) * 100) : 0
+        ])
+      }
+    }
+
+    // How long tasks actually take
+    if (/\b(hours?|time)\b/.test(q) && /\b(tasks?|codes?|plans?|jobs?)\b/.test(q)) {
+      const rows = db
+        .prepare(
+          `SELECT p.task_code AS code, p.title, COUNT(*) AS n, AVG(h.hours) AS avgHours, SUM(h.hours) AS total
+           FROM maintenance_history h
+           JOIN pm_plans p ON p.id = h.plan_id
+           WHERE h.completed_at BETWEEN ? AND ?
+           GROUP BY p.id
+           ORDER BY avgHours DESC
+           LIMIT ?`
+        )
+        .all(win.from, win.to, limit) as { code: string; title: string; n: number; avgHours: number; total: number }[]
+
+      const top = rows[0]
+      return {
+        kind: 'data',
+        title:
+          rows.length === 0
+            ? `No completions recorded in ${win.label}`
+            : `Average time per task in ${win.label} — slowest ${rows.length}`,
+        summary: top
+          ? `${top.code} ${top.title} averages ${round1(top.avgHours)} h over ${top.n} completions. Estimates that are consistently off are how a schedule stops being believable.`
+          : `Nothing in maintenance_history between ${win.from} and ${win.to}.`,
+        filter: `maintenance_history grouped by plan · ${win.label}`,
+        sql: `SELECT task_code, COUNT(*), AVG(hours) FROM maintenance_history JOIN pm_plans ON pm_plans.id = plan_id WHERE completed_at BETWEEN '${win.from}' AND '${win.to}' GROUP BY plan_id ORDER BY AVG(hours) DESC LIMIT ${limit}`,
+        columns: ['Task code', 'Task', 'Completions', 'Avg hours', 'Total hours'],
+        rows: rows.map((r) => [r.code, r.title, r.n, round1(r.avgHours), round1(r.total)])
+      }
+    }
+
+    // Which task keeps coming back late
+    if (/\b(tasks?|codes?)\b/.test(q) && /\b(late|missed)\b/.test(q)) {
+      const rows = db
+        .prepare(
+          `SELECT p.task_code AS code, p.title, COUNT(*) AS n, SUM(CASE WHEN h.on_time = 0 THEN 1 ELSE 0 END) AS late
+           FROM maintenance_history h
+           JOIN pm_plans p ON p.id = h.plan_id
+           WHERE h.completed_at BETWEEN ? AND ?
+           GROUP BY p.id
+           HAVING late > 0
+           ORDER BY late DESC, n DESC
+           LIMIT ?`
+        )
+        .all(win.from, win.to, limit) as { code: string; title: string; n: number; late: number }[]
+
+      const top = rows[0]
+      return {
+        kind: 'data',
+        title:
+          rows.length === 0
+            ? `Nothing was completed late in ${win.label}`
+            : `${rows.length} task${rows.length === 1 ? '' : 's'} completed late in ${win.label}`,
+        summary: top
+          ? `Worst record: ${top.code} ${top.title} — ${top.late} of ${top.n} completions late (${round1((top.late / top.n) * 100)} %). Ranked by late completions.`
+          : `Every completion between ${win.from} and ${win.to} was on time.`,
+        filter: `maintenance_history joined to pm_plans, tasks with late completions · ${win.label}`,
+        sql: `SELECT task_code, COUNT(*), SUM(CASE WHEN on_time=0 THEN 1 ELSE 0 END) AS late FROM maintenance_history JOIN pm_plans ON pm_plans.id = plan_id WHERE completed_at BETWEEN '${win.from}' AND '${win.to}' GROUP BY plan_id HAVING late > 0 ORDER BY late DESC LIMIT ${limit}`,
+        columns: ['Task code', 'Task', 'Completions', 'Late', 'Late %'],
+        rows: rows.map((r) => [r.code, r.title, r.n, r.late, round1((r.late / r.n) * 100)])
+      }
+    }
+
+    // Where the overdue work sits, by machine or by line
+    const overdue = getSchedule(db).filter(
+      (r) => r.state === 'overdue' && (!asset.tag || r.assetTag === asset.tag)
+    )
+    const byLine = /\bline\b/.test(q)
+    const groups = new Map<string, { jobs: number; hours: number }>()
+    for (const r of overdue) {
+      const key = byLine ? r.line : r.assetTag
+      const g = groups.get(key) ?? { jobs: 0, hours: 0 }
+      g.jobs += 1
+      g.hours += r.estHours
+      groups.set(key, g)
+    }
+    const ranked = [...groups.entries()]
+      .sort((a, b) => b[1].jobs - a[1].jobs || b[1].hours - a[1].hours)
+      .slice(0, limit)
+    const top = ranked[0]
+
+    return {
+      kind: 'data',
+      title:
+        ranked.length === 0
+          ? `No overdue work for ${scopeLabel}`
+          : `Overdue work by ${byLine ? 'line' : 'machine'} — top ${ranked.length} of ${groups.size}`,
+      summary: top
+        ? `${top[0]} carries the most: ${top[1].jobs} job${top[1].jobs === 1 ? '' : 's'}, ${round1(top[1].hours)} h. Ranked by overdue jobs, then by hours.`
+        : `Nothing past its due point as of ${today}.`,
+      filter: `schedule() WHERE state='overdue' grouped by ${byLine ? 'line' : 'asset'} · scope: ${scopeLabel}`,
+      sql: `schedule() WHERE state='overdue' GROUP BY ${byLine ? 'line' : 'asset_tag'} ORDER BY COUNT(*) DESC LIMIT ${limit}`,
+      columns: [byLine ? 'Line' : 'Asset', 'Overdue jobs', 'Overdue hours'],
+      rows: ranked.map(([key, g]) => [key, g.jobs, round1(g.hours)])
+    }
+  }
+
   /* ------------------------------------------------------------------ compliance */
   if (intent === 'compliance') {
     const win = resolveWindow(q, 90)
@@ -368,7 +517,7 @@ export function askDatabase(db: Db, query: string, scope?: string): AskAnswer {
 export function looksLikeDataQuestion(query: string): boolean {
   const q = query.toLowerCase()
   return (
-    /(?:\b(overdue|late|missed|how many|history|complet|done|serviced|compliance|on[-\s]?time|due|upcoming|status|log|deferred?|deferrals?|skipped?|reason|audit|last week|last month|this week|this month|last \d+ days)\b)/.test(
+    /(?:\b(overdue|late|missed|how many|history|complet|done|serviced|compliance|on[-\s]?time|due|upcoming|status|log|deferred?|deferrals?|skipped?|reason|audit|top|most|worst|average|avg|per machine|per line|per technician|last week|last month|this week|this month|last \d+ days)\b)/.test(
       q
     ) || /[a-z]{2,4}[- ]?\d{1,2}\b/.test(q)
   )
