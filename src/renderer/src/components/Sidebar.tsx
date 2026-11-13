@@ -205,31 +205,9 @@ export default function Sidebar({
           ))}
         </ul>
 
-        <div className="mt-4 px-2.5 pb-1.5">
-          {!collapsed ? (
-            <span className="eyebrow">Classic workspace</span>
-          ) : (
-            <div className="mx-auto h-px w-6 bg-line" />
-          )}
-        </div>
-
-        {/* The previous planned-maintenance workspace stays reachable while its screens are replaced. */}
-        <button
-          type="button"
-          data-nav-primary="maintenance"
-          onClick={() => onView('legacy')}
-          title={collapsed ? PRIMARY.title : undefined}
-          aria-current={view === 'legacy' ? 'page' : undefined}
-          className={[
-            'group relative flex w-full items-center rounded-md text-[12.5px] font-medium transition-colors',
-            collapsed ? 'h-10 justify-center' : 'h-9 gap-2.5 px-2.5',
-            view === 'legacy' ? 'bg-teal/10 text-teal-soft' : 'text-ink-dim hover:bg-white/[0.035] hover:text-ink'
-          ].join(' ')}
-        >
-          <span className="absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-r bg-teal" />
-          <Primary size={15.5} strokeWidth={1.9} className="shrink-0" />
-          {!collapsed && <span className="truncate">Planned Maintenance</span>}
-        </button>
+        {/* The previous planned-maintenance workspace is retired: its parts, photos and backups now live
+            in the work-order screens, and the code is deleted in the next change rather than left reachable
+            and untested. */}
 
         <div className="mt-5">
           {!collapsed ? (

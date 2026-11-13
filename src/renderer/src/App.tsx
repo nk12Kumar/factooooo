@@ -11,17 +11,18 @@ import Calendar from '@/pages/Calendar'
 import Reports from '@/pages/Reports'
 import Settings from '@/pages/Settings'
 import { useSystemInfo } from '@/hooks/useSystemInfo'
-import type { CurrentUser } from '@shared/types'
+import type { CurrentUser, SearchHit } from '@shared/types'
 import { useUi } from '@/store/ui'
 
 // The assistant panel is only needed once the user opens it (Ctrl+K), so it is not part of the
 // initial bundle — the workspace should paint before anything else competes for the main thread.
-const GuidePalette = lazy(() => import('@/components/GuidePalette'))
+const SearchPalette = lazy(() => import('@/components/SearchPalette'))
 
 export default function App() {
   const { info } = useSystemInfo()
   const [view, setView] = useState<View>('dashboard')
   const [user, setUser] = useState<CurrentUser | null>(null)
+  const [pick, setPick] = useState<{ kind: 'machine' | 'task'; id: number; at: number } | null>(null)
 
   useEffect(() => {
     void window.factooooo.settings.get().then((s) => setUser(s.user ?? null))
@@ -53,8 +54,10 @@ export default function App() {
             className={`min-w-0 flex-1 overflow-y-auto ${view === 'legacy' ? 'bg-void' : 'bg-slate-50'}`}
           >
             {view === 'dashboard' && <Dashboard />}
-            {view === 'tasks' && <Tasks user={user} />}
-            {view === 'machines' && <Machines />}
+            {view === 'tasks' && (
+              <Tasks user={user} focusTaskId={pick?.kind === 'task' ? pick.id : null} pickAt={pick?.at} />
+            )}
+            {view === 'machines' && <Machines initialMachineId={pick?.kind === 'machine' ? pick.id : null} />}
             {view === 'calendar' && <Calendar />}
             {view === 'reports' && <Reports />}
             {view === 'settings' && <Settings />}
@@ -62,9 +65,18 @@ export default function App() {
           </main>
         </div>
         <StatusStrip info={info} />
-        <Suspense fallback={null}>
-          <GuidePalette />
-        </Suspense>
+        {paletteOpen && (
+          <Suspense fallback={null}>
+            <SearchPalette
+              onClose={closePalette}
+              onPick={(hit: SearchHit) => {
+                setView(hit.kind === 'machine' ? 'machines' : 'tasks')
+                setPick({ kind: hit.kind, id: hit.id, at: Date.now() })
+                closePalette()
+              }}
+            />
+          </Suspense>
+        )}
       </div>
     </ErrorBoundary>
   )

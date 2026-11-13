@@ -13,6 +13,9 @@ const api: FactoooooApi = {
     setTechnician: (name: string) => ipcRenderer.invoke('settings:set-technician', name),
     setUser: (id: number) => ipcRenderer.invoke('settings:set-user', id)
   },
+  search: {
+    query: (query: string) => ipcRenderer.invoke('search:query', query)
+  },
   data: {
     backup: () => ipcRenderer.invoke('data:backup'),
     restore: () => ipcRenderer.invoke('data:restore'),

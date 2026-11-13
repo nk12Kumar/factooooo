@@ -52,478 +52,107 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   await js(`document.querySelector('[data-nav-primary]')?.click()`)
   await wait(700)
 
-  // 2. Focused navigation: one active workspace, eleven correctly disabled entries
-  const activeNav = await js(`document.querySelectorAll('aside [data-nav-primary]').length`)
-  const laterEntries = await js(`document.querySelectorAll('[data-module-later]').length`)
-  checks.push({ name: 'single active workspace in sidebar', ok: activeNav === 1, detail: `${activeNav} active link` })
-  checks.push({ name: 'other modules grayed out', ok: laterEntries === 11, detail: `${laterEntries} disabled entries` })
-
-  // 3. Disabled entries must not navigate
-  await js(`document.querySelector('[data-module-later]').click()`)
-  await wait(250)
-  const afterDisabledClick = await js(`location.hash || '#/'`)
-  checks.push({
-    name: 'grayed modules are not navigable',
-    ok: afterDisabledClick === '' || afterDisabledClick === '#/' || afterDisabledClick === '#',
-    detail: `hash after click: "${afterDisabledClick}"`
-  })
-
-  // 4. IPC bridge and database reachable from the renderer
-  const ipc = await js(`(async () => {
-    const info = await window.factooooo.system.info()
-    const summary = await window.factooooo.maintenance.summary()
-    return { electron: info.runtime.electron, sqlite: info.storage.sqlite.available, v: info.storage.sqlite.version, overdue: summary.overdue, plans: summary.totalPlans, compliance: summary.compliance90 }
-  })()`)
-  checks.push({
-    name: 'preload IPC bridge',
-    ok: ipc?.electron === process.versions.electron,
-    detail: `electron ${ipc?.electron}`
-  })
-  checks.push({
-    name: 'sqlite reachable from renderer',
-    ok: ipc?.sqlite === true,
-    detail: `node:sqlite ${ipc?.v}`
-  })
-  checks.push({
-    name: 'maintenance plans loaded from database',
-    ok: typeof ipc?.plans === 'number' && ipc.plans >= 20,
-    detail: `${ipc?.plans} plans, ${ipc?.overdue} overdue, ${ipc?.compliance}% compliance`
-  })
-
-  // Today is the default view; the schedule-level checks below address plan rows, so switch first.
-  await js(
-    `[...document.querySelectorAll('button[role="tab"]')].find(b => b.textContent?.startsWith('Schedule'))?.click()`
-  )
-  await wait(400)
-
-  // 5. Workspace renders with real rows and a provenance label
-  const heading = await js(`document.querySelector('main h1')?.textContent ?? ''`)
-  const rows = await js(`document.querySelectorAll('[data-plan-id]').length`)
-  const provenance = await js(`document.body.textContent.includes('SIMULATED DATA')`)
-  checks.push({ name: 'planned maintenance workspace renders', ok: heading === 'Planned Maintenance', detail: `h1="${heading}"` })
-  checks.push({ name: 'schedule rows rendered from database', ok: rows > 0, detail: `${rows} rows on screen` })
-  checks.push({ name: 'simulated data is labelled', ok: provenance === true, detail: `provenance label ${provenance ? 'visible' : 'MISSING'}` })
-
-  // 5b. Usage-based (meter) plans must be present and rendered with their readings
-  const meterRows = await js(`document.querySelectorAll('[data-trigger="meter"]').length`)
-  const meterText = await js(`document.querySelector('[data-trigger="meter"]')?.textContent ?? ''`)
-  checks.push({
-    name: 'usage-based plans carry meter readings',
-    ok: meterRows >= 3 && /\d/.test(meterText) && /(cyc|h)\b/.test(meterText),
-    detail: `${meterRows} meter-triggered rows, sample: "${meterText.replace(/\s+/g, ' ').slice(0, 44)}"`
-  })
-
-  await shot('01-maintenance-schedule')
-
-  // 6. Completing a job must change the database and the screen
-  const before = await js(`document.querySelectorAll('[data-state="overdue"]').length`)
-  const firstPlan = await js(`document.querySelector('[data-state="overdue"]')?.getAttribute('data-plan-id') ?? null`)
-  const firstTrigger = await js(`document.querySelector('[data-state="overdue"]')?.getAttribute('data-trigger') ?? 'calendar'`)
-  await js(`document.querySelector('[data-state="overdue"] button')?.click()`)
-  await wait(900)
-  const after = await js(`document.querySelectorAll('[data-state="overdue"]').length`)
-  const planState = await js(
-    `document.querySelector('[data-plan-id="${firstPlan}"]')?.getAttribute('data-state') ?? 'gone'`
-  )
-  const planText = await js(
-    `(document.querySelector('[data-plan-id="${firstPlan}"]')?.textContent ?? '').replace(/\\s+/g, ' ')`
-  )
-  checks.push({
-    name: 'completing a job writes to the database',
-    ok: before > 0 && after === before - 1,
-    detail: `overdue ${before} → ${after} (plan ${firstPlan} now "${planState}")`
-  })
-  checks.push({
-    name: 'completed job rolled forward, not deleted',
-    ok: planState === 'scheduled' || planState === 'due-soon',
-    detail: `plan ${firstPlan} (${firstTrigger}) state "${planState}"`
-  })
-  // 6b. A usage-based plan must re-baseline its meter when completed
-  const meterOverduePlan = await js(
-    `document.querySelector('[data-trigger="meter"][data-state="overdue"]')?.getAttribute('data-plan-id') ?? null`
-  )
-  let meterOk = true
-  let meterDetail = 'no overdue usage plan in this dataset'
-  if (meterOverduePlan) {
-    await js(`document.querySelector('[data-plan-id="${meterOverduePlan}"] button')?.click()`)
-    await wait(900)
-    const st = await js(
-      `document.querySelector('[data-plan-id="${meterOverduePlan}"]')?.getAttribute('data-state') ?? 'gone'`
-    )
-    const txt = await js(
-      `(document.querySelector('[data-plan-id="${meterOverduePlan}"]')?.textContent ?? '').replace(/\\s+/g, ' ')`
-    )
-    meterOk = (st === 'scheduled' || st === 'due-soon') && !txt.includes('OVER')
-    meterDetail = `plan ${meterOverduePlan}: "${st}", reads "${txt.slice(0, 34)}"`
-  }
-  checks.push({ name: 'completing a usage plan resets its meter', ok: meterOk, detail: meterDetail })
-
-  // 7. Tabs work and history reflects the new completion
-  await js(`[...document.querySelectorAll('button')].find(b => b.textContent?.startsWith('History'))?.click()`)
+  // 2. Ctrl+K search over the new model: a lookup, a question, and honesty about both
+  await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))`)
+  await js(`document.querySelector('[data-testid="search-open"]')?.click()`)
   await wait(500)
-  const historyRows = await js(`document.querySelectorAll('[data-testid="history-row"]').length`)
-  checks.push({ name: 'history tab lists completions', ok: historyRows > 0, detail: `${historyRows} completed jobs` })
-  await shot('02-maintenance-history')
-
-  await js(`[...document.querySelectorAll('button')].find(b => b.textContent?.startsWith('Assets'))?.click()`)
-  await wait(500)
-  const assetRows = await js(`document.querySelectorAll('[data-testid="asset-row"]').length`)
-  checks.push({ name: 'assets tab lists equipment', ok: assetRows >= 10, detail: `${assetRows} asset rows` })
-  await shot('03-maintenance-assets')
-
-
-  // 8. Sidebar collapse still behaves
-  await js(`document.querySelector('[data-nav-primary]')?.click()`)
-  await wait(250)
-  const beforeWidth = await js(`document.querySelector('aside').getBoundingClientRect().width`)
-  await js(`document.querySelector('[data-testid="sidebar-toggle"]').click()`)
-  await wait(420)
-  const afterWidth = await js(`document.querySelector('aside').getBoundingClientRect().width`)
+  const searchOpen = await js(`!!document.querySelector('[data-testid="search-palette"]')`)
   checks.push({
-    skipped: true,
-    name: 'sidebar collapses',
-    ok: afterWidth < beforeWidth - 100,
-    detail: 'not run — the classic workspace is removed in 0.13.0'
+    name: 'Ctrl+K opens the search panel',
+    ok: searchOpen === true,
+    detail: searchOpen ? 'panel visible' : 'panel MISSING'
   })
-  await shot('04-sidebar-collapsed')
-  await js(`document.querySelector('[data-testid="sidebar-toggle"]').click()`)
-  await wait(420)
 
-  // 8. Guide assistant: opens from the title bar, answers with a citation, closes on Escape
-  await js(`document.querySelector('[data-testid="guide-open"]').click()`)
-  await wait(300)
-  const paletteOpen = await js(`!!document.querySelector('[data-testid="guide-palette"]')`)
-  checks.push({ name: 'guide assistant opens', ok: paletteOpen === true, detail: `palette ${paletteOpen ? 'visible' : 'MISSING'}` })
-
+  const target = await js(`(async () => (await window.factooooo.tasks.machines())[0])()`)
   await js(`(() => {
-    const el = document.querySelector('[data-testid="guide-input"]')
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
-    setter.call(el, 'spindle runout out of tolerance')
-    el.dispatchEvent(new Event('input', { bubbles: true }))
-    return true
-  })()`)
-  await wait(700)
-  const results = await js(`document.querySelectorAll('[data-testid="guide-result"]').length`)
-  const cited = await js(`(document.querySelector('[data-testid="guide-result"]')?.textContent ?? '').includes('GD-')`)
-  const labelled = await js(
-    `document.body.textContent.includes('not manufacturer documentation')`
-  )
-  checks.push({
-    skipped: true,
-    name: 'guide answer returns cited procedure',
-    ok: results >= 1 && cited === true,
-    detail: `${results} sections, citation ${cited ? 'present' : 'MISSING'}`
-  })
-  checks.push({
-    name: 'guide answers are labelled as bundled examples',
-    ok: labelled === true,
-    detail: labelled ? 'disclaimer visible' : 'disclaimer MISSING'
-  })
-  await shot('05-guide-assistant')
-
-  await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
-  await wait(350)
-  const closed = await js(`!document.querySelector('[data-testid="guide-palette"]')`)
-  checks.push({ name: 'Escape closes the guide panel', ok: closed === true, detail: `closed=${closed}` })
-
-  // 8b. Data questions: the assistant must answer from records and agree with the screen
-  await js(`document.querySelector('[data-nav-primary]')?.click()`)
-  await wait(300)
-  const scheduleOverdue = await js(`document.querySelectorAll('[data-state="overdue"]').length`)
-
-  await js(`document.querySelector('[data-testid="guide-open"]').click()`)
-  await wait(250)
-  await js(`(() => {
-    const el = document.querySelector('[data-testid="guide-input"]')
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
-    setter.call(el, 'which jobs are overdue')
-    el.dispatchEvent(new Event('input', { bubbles: true }))
-    return true
-  })()`)
-  await wait(800)
-  const askShown = await js(`!!document.querySelector('[data-testid="ask-answer"]')`)
-  const askRows = await js(`document.querySelectorAll('[data-testid="ask-answer"] tbody tr').length`)
-  const askText = await js(
-    `(document.querySelector('[data-testid="ask-answer"]')?.textContent ?? '').replace(/\\s+/g, ' ')`
-  )
-  checks.push({
-    skipped: true,
-    name: 'data question answered from records',
-    ok: askShown === true && /overdue/i.test(askText),
-    detail: `"${askText.slice(0, 52)}"`
-  })
-  checks.push({
-    skipped: true,
-    name: 'assistant agrees with the schedule',
-    ok: askRows === scheduleOverdue && scheduleOverdue > 0,
-    detail: `assistant rows ${askRows} vs schedule overdue rows ${scheduleOverdue}`
-  })
-  checks.push({
-    skipped: true,
-    name: 'data answer shows its filter and query',
-    ok: /Filter:/.test(askText) && /query|SELECT|schedule\(\)/i.test(askText),
-    detail: askText.includes('Filter:') ? 'filter + query disclosed' : 'filter MISSING'
-  })
-  await shot('06-ask-database')
-
-  // 8c. Machine-scoped history — fresh session so a stale answer cannot mask the result
-  await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
-  await wait(300)
-  await js(`document.querySelector('[data-testid="guide-open"]').click()`)
-  await wait(250)
-  await js(`(() => {
-    const el = document.querySelector('[data-testid="guide-input"]')
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
-    setter.call(el, 'history for CNC-01 last month')
-    el.dispatchEvent(new Event('input', { bubbles: true }))
-    return true
-  })()`)
-  await wait(1800)
-  const historyText = await js(
-    `(document.querySelector('[data-testid="ask-answer"]')?.textContent ?? document.querySelector('[data-testid="ask-error"]')?.textContent ?? '').replace(/\\s+/g, ' ')`
-  )
-  checks.push({
-    name: 'history question scopes to the machine',
-    ok: /CNC-01/.test(historyText) && /last month|completion/i.test(historyText),
-    detail:
-      historyText.length > 0
-        ? `"${historyText.slice(0, 60)}"`
-        : `no answer rendered${consoleErrors.length ? ` · console: ${consoleErrors[0].slice(0, 120)}` : ''}`
-  })
-  await shot('07-ask-history')
-
-  await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
-  await wait(300)
-
-  // 10b. The event trail answers "why", which the completion history never could
-  await js(`document.querySelector('[data-testid="guide-open"]').click()`)
-  await wait(350)
-  const typeInto = (value: string) =>
-    js(`(() => {
-      const el = document.querySelector('[data-testid="guide-input"]')
-      if (!el) return false
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
-      setter.call(el, ${JSON.stringify(value)})
-      el.dispatchEvent(new Event('input', { bubbles: true }))
-      return true
-    })()`)
-
-  await typeInto('why was the job deferred')
-  await wait(1900)
-  const trailText = await js(
-    `(document.querySelector('[data-testid="ask-answer"]')?.textContent ?? '').replace(/\\\\s+/g, ' ')`
-  )
-  checks.push({
-    name: 'event trail answers why a job was deferred',
-    ok: /deferral/i.test(trailText) && /reason/i.test(trailText),
-    detail: `answer "${String(trailText).slice(0, 66)}"`
-  })
-
-  // 10c. Typing a tag should navigate, not apologise
-  await typeInto('CNC-02')
-  await wait(1000)
-  const hitCount = await js(`document.querySelectorAll('[data-testid="lookup-hit"]').length`)
-  const hitText = await js(
-    `(document.querySelector('[data-testid="lookup-hit"]')?.textContent ?? '').replace(/\\\\s+/g, ' ')`
-  )
-  await js(`document.querySelector('[data-testid="lookup-hit"]')?.click()`)
-  await wait(800)
-  const paletteClosed = await js(`!document.querySelector('[data-testid="guide-palette"]')`)
-  const assetsTab = await js(
-    `[...document.querySelectorAll('button[role="tab"]')].find(b => b.textContent?.startsWith('Assets'))?.getAttribute('aria-selected')`
-  )
-  const rowMarked = await js(`!!document.querySelector('[data-asset-id].ring-1')`)
-  checks.push({
-    name: 'typing a machine tag navigates to that asset',
-    ok: hitCount > 0 && paletteClosed === true && assetsTab === 'true' && rowMarked === true,
-    detail: `${hitCount} hits ("${String(hitText).slice(0, 32)}"), assets tab=${assetsTab}, row marked=${rowMarked}`
-  })
-  await shot('07-lookup-navigation')
-
-  // 10d. Rankings: a lead's question, answered from the same rows the table shows
-  await js(`document.querySelector('[data-testid="guide-open"]').click()`)
-  await wait(800)
-  await typeInto('top 3 machines by overdue jobs')
-  await wait(2400)
-  const rankText = await js(
-    `(document.querySelector('[data-testid="ask-answer"]')?.textContent ?? '').replace(/\\\\s+/g, ' ')`
-  )
-  checks.push({
-    name: 'ranking questions return aggregates',
-    ok: /Overdue jobs/i.test(rankText) && /Overdue hours/i.test(rankText),
-    detail: `answer "${String(rankText).slice(0, 60)}"`
-  })
-
-  // 10e. A KPI can explain itself
-  await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
-  await wait(400)
-  await js(`document.querySelector('[data-testid="kpi-explain"]')?.click()`)
-  await wait(1800)
-  const seeded = await js(`document.querySelector('[data-testid="guide-input"]')?.value ?? ''`)
-  const explainText = await js(
-    `(document.querySelector('[data-testid="ask-answer"]')?.textContent ?? '').replace(/\\\\s+/g, ' ')`
-  )
-  checks.push({
-    name: 'a KPI explains its own number',
-    ok: seeded.toLowerCase().includes('overdue') && explainText.length > 10,
-    detail: `seeded "${String(seeded).slice(0, 34)}", answer "${String(explainText).slice(0, 34)}"`
-  })
-  await shot('08-kpi-explained')
-  await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
-  await wait(300)
-
-  // 10f. The technician's name actually signs the record, and the safety tools are present
-  await js(`document.querySelector('[data-testid="technician-edit"]')?.click()`)
-  await wait(300)
-  const typedName = await js(`(() => {
-    const el = document.querySelector('[data-testid="technician-input"]')
-    if (!el) return false
+    const el = document.querySelector('[data-testid="search-input"]')
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
-    setter.call(el, 'Ravi Kumar')
+    setter.call(el, '${target.code}')
     el.dispatchEvent(new Event('input', { bubbles: true }))
     return true
   })()`)
-  await js(`document.querySelector('[data-testid="technician-save"]')?.click()`)
-  await wait(700)
-  const signed = await js(`(async () => {
-    const settings = await window.factooooo.settings.get()
-    const plan = (await window.factooooo.maintenance.schedule()).find(p => p.state === 'overdue')
-    if (!plan) return { name: settings.technician, by: null }
-    await window.factooooo.maintenance.complete(plan.planId)
-    const history = await window.factooooo.maintenance.history(5)
-    return { name: settings.technician, by: history[0]?.completedBy ?? null }
-  })()`)
-  const footerName = await js(`document.querySelector('[data-testid="technician-edit"]')?.textContent ?? ''`)
-  checks.push({
-    name: 'the technician name is saved and signs the record',
-    ok: typedName === true && signed?.name === 'Ravi Kumar' && signed?.by === 'Ravi Kumar' && footerName.includes('Ravi'),
-    detail: `saved "${signed?.name}", last completion signed by "${signed?.by}", footer "${String(footerName).trim()}"`
-  })
-  const tools = await js(`({
-    sheet: !!document.querySelector('[data-testid="print-sheet"]'),
-    backup: !!document.querySelector('[data-testid="backup-save"]'),
-    restore: !!document.querySelector('[data-testid="backup-restore"]'),
-    labels: !!document.querySelector('[data-testid="print-labels"]')
+  await wait(900)
+  const lookup = await js(`({
+    hits: document.querySelectorAll('[data-testid="search-hit"]').length,
+    first: document.querySelector('[data-testid="search-hit"]')?.textContent ?? '',
+    reading: document.querySelector('[data-testid="search-reading"]')?.textContent ?? ''
   })`)
   checks.push({
-    name: 'backup, restore, the shift sheet and labels are reachable',
-    ok:
-      tools?.sheet === true &&
-      tools?.backup === true &&
-      tools?.restore === true &&
-      tools?.labels === true,
-    detail: `sheet ${tools?.sheet}, backup ${tools?.backup}, restore ${tools?.restore}, labels ${tools?.labels}`
+    name: 'typing a machine tag finds that machine',
+    ok: Number(lookup?.hits) > 0 && (lookup?.first as string).includes(target.code),
+    detail: `${lookup?.hits} hits, first "${String(lookup?.first).slice(0, 40)}"`
   })
-
-  // 10g. Spare parts: the store list, the low-stock warning, and a note attached after a completion
-  await js(
-    `[...document.querySelectorAll('button[role="tab"]')].find(b => b.textContent?.startsWith('Parts'))?.click()`
-  )
-  await wait(600)
-  const partRows = await js(`document.querySelectorAll('[data-testid="part-row"]').length`)
-  const lowBanner = await js(`document.querySelector('[data-testid="low-stock-banner"]')?.textContent ?? ''`)
   checks.push({
-    name: 'the store lists parts and warns about low stock',
-    ok: partRows >= 8 && /reorder point/i.test(String(lowBanner)),
-    detail: `${partRows} parts, banner "${String(lowBanner).replace(/\s+/g, ' ').slice(0, 48)}"`
+    name: 'search says what it searched',
+    ok: /Searched:/i.test(String(lookup?.reading)) && /No language model/i.test(String(lookup?.reading)),
+    detail: String(lookup?.reading).replace(/\s+/g, ' ').slice(0, 60)
   })
 
-  const annotated = await js(`(async () => {
-    const plan = (await window.factooooo.maintenance.schedule()).find(p => p.state === 'scheduled')
-    if (!plan) return { ok: false }
-    const done = await window.factooooo.maintenance.complete(plan.planId)
-    const res = await window.factooooo.maintenance.annotate(done.historyId, { note: 'QA note attached' })
-    const history = await window.factooooo.maintenance.history(5)
-    return { ok: res.ok, note: history[0]?.note ?? null }
-  })()`)
+  // Enter on the top hit must land on that machine's record
+  await js(`document.querySelector('[data-testid="search-input"]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`)
+  await wait(1500)
+  const landed = await js(`({
+    palette: !!document.querySelector('[data-testid="search-palette"]'),
+    header: document.querySelector('[data-testid="machine-header"] .num')?.textContent?.trim() ?? ''
+  })`)
   checks.push({
-    name: 'a note can be attached to a completion after the fact',
-    ok: annotated?.ok === true && annotated?.note === 'QA note attached',
-    detail: `saved note "${annotated?.note}"`
+    name: 'choosing a result opens that machine',
+    ok: landed?.palette === false && landed?.header === target.code,
+    detail: `palette closed ${landed?.palette === false}, showing "${landed?.header}"`
   })
-  await shot('10-parts-and-evidence')
-  await shot('09-tools-and-signature')
+  await shot('02-search-lookup')
 
-  // 7b. The Today worklist: the shift view, and the three ways a job can be resolved
-  await js(
-    `[...document.querySelectorAll('button[role="tab"]')].find(b => b.textContent?.startsWith('Today'))?.click()`
-  )
-  await wait(500)
-  const todayRows = await js(`document.querySelectorAll('[data-today-plan]').length`)
-  const todayFirst = await js(
-    `document.querySelector('[data-today-trigger="calendar"]')?.getAttribute('data-today-plan') ?? null`
-  )
-  checks.push({
-    name: 'today worklist shows what to do now',
-    ok: todayRows > 0,
-    detail: `${todayRows} jobs in the worklist`
-  })
-  await shot('04-today-worklist')
-
-  const setValue = (sel: string, value: string) =>
-    js(`(() => {
-      const el = document.querySelector('${sel}')
-      if (!el) return false
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
-      setter.call(el, '${value}')
-      el.dispatchEvent(new Event('input', { bubbles: true }))
-      return true
-    })()`)
-
-  // Defer: reason recorded, date moved, job leaves the 7-day list
-  await js(`document.querySelector('[data-today-trigger="calendar"] [data-testid="today-defer"]')?.click()`)
-  await wait(300)
-  const deferFormOpen = await js(`!!document.querySelector('[data-testid="today-days"]')`)
-  await setValue('[data-testid="today-days"]', '21')
-  await js(`document.querySelector('[data-testid="today-confirm"]')?.click()`)
-  await wait(1200)
-  const deferToast = await js(`document.querySelector('[data-testid="toast"]')?.textContent ?? ''`)
-  const deferredStillListed = await js(`!!document.querySelector('[data-today-plan="${todayFirst}"]')`)
-  checks.push({
-    name: 'deferring a job records a reason and moves the date',
-    ok: deferFormOpen === true && deferToast.includes('Deferred by 21') && deferredStillListed === false,
-    detail: `form ${deferFormOpen ? 'opened' : 'MISSING'}, toast "${deferToast.replace(/\s+/g, ' ').slice(0, 46)}"`
-  })
-
-  // Skip: reason recorded, job stays on the list because it is still not done
-  const skipTarget = await js(`document.querySelector('[data-today-plan]')?.getAttribute('data-today-plan') ?? null`)
-  await js(`document.querySelector('[data-today-plan] [data-testid="today-skip"]')?.click()`)
-  await wait(300)
-  await js(`document.querySelector('[data-testid="today-confirm"]')?.click()`)
-  await wait(1200)
-  const skipToast = await js(`document.querySelector('[data-testid="toast"]')?.textContent ?? ''`)
-  const skippedStillListed = await js(`!!document.querySelector('[data-today-plan="${skipTarget}"]')`)
-  checks.push({
-    name: 'skipping records the reason and keeps the job visible',
-    ok: skipToast.includes('Skip recorded') && skippedStillListed === true,
-    detail: `toast "${skipToast.replace(/\s+/g, ' ').slice(0, 46)}", still listed ${skippedStillListed}`
-  })
-
-  // Meter capture from the asset register
-  await js(
-    `[...document.querySelectorAll('button[role="tab"]')].find(b => b.textContent?.startsWith('Assets'))?.click()`
-  )
-  await wait(500)
-  await js(`document.querySelector('[data-testid="meter-edit"]')?.click()`)
-  await wait(300)
-  const meterFormOpen = await js(`!!document.querySelector('[data-testid="meter-hours"]')`)
-  const bumped = await js(`(() => {
-    const el = document.querySelector('[data-testid="meter-hours"]')
-    if (!el) return false
+  // A question, answered from the same rows the Tasks screen shows
+  await js(`document.querySelector('[data-testid="search-open"]')?.click()`)
+  await wait(400)
+  await js(`(() => {
+    const el = document.querySelector('[data-testid="search-input"]')
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
-    setter.call(el, String(Number(el.value) + 25))
+    setter.call(el, 'what is overdue')
     el.dispatchEvent(new Event('input', { bubbles: true }))
     return true
   })()`)
-  await js(`document.querySelector('[data-testid="meter-save"]')?.click()`)
-  await wait(1200)
-  const meterToast = await js(`document.querySelector('[data-testid="toast"]')?.textContent ?? ''`)
+  await wait(900)
+  const asked = await js(`(async () => {
+    const rows = document.querySelectorAll('[data-testid="search-hit"]').length
+    const late = (await window.factooooo.tasks.list({})).filter(t => t.overdue).length
+    return { rows, late, reading: document.querySelector('[data-testid="search-reading"]')?.textContent ?? '' }
+  })()`)
   checks.push({
-    name: 'a counter reading can be recorded from the asset register',
-    ok: meterFormOpen === true && bumped === true && meterToast.includes('Reading saved'),
-    detail: `toast "${meterToast.replace(/\s+/g, ' ').slice(0, 46)}"`
+    name: 'a question is answered with exactly the late jobs',
+    ok: Number(asked?.rows) === Number(asked?.late),
+    detail: `${asked?.rows} shown vs ${asked?.late} late in the database`
   })
-  await shot('05-meter-reading')
+  checks.push({
+    name: 'a question shows the filter it used',
+    ok: /Answered by filter/i.test(String(asked?.reading)) && /late jobs/i.test(String(asked?.reading)),
+    detail: String(asked?.reading).replace(/\s+/g, ' ').slice(0, 62)
+  })
+  await shot('02-search-question')
+
+  // Junk says so, rather than showing something plausible
+  await js(`(() => {
+    const el = document.querySelector('[data-testid="search-input"]')
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+    setter.call(el, 'zzzzzz-not-a-thing')
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    return true
+  })()`)
+  await wait(800)
+  const empty = await js(`({
+    hits: document.querySelectorAll('[data-testid="search-hit"]').length,
+    message: !!document.querySelector('[data-testid="search-empty"]')
+  })`)
+  checks.push({
+    name: 'junk returns nothing and says so',
+    ok: Number(empty?.hits) === 0 && empty?.message === true,
+    detail: `${empty?.hits} hits, empty message ${empty?.message}`
+  })
+  await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+  await wait(400)
+  await js(`document.querySelector('[data-nav-dashboard]')?.click()`)
+  await wait(600)
+
 
   // 11. The new dashboard: the figures the supervisor opens the app for
   await js(`document.querySelector('[data-nav-dashboard]')?.click()`)

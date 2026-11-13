@@ -57,6 +57,9 @@ export interface FactoooooApi {
     setTechnician: (name: string) => Promise<AppSettings>
     setUser: (id: number) => Promise<AppSettings>
   }
+  search: {
+    query: (query: string) => Promise<SearchAnswer>
+  }
   data: {
     backup: () => Promise<FileResult>
     restore: () => Promise<FileResult>
@@ -237,6 +240,26 @@ export interface Category {
   id: number
   name: string
   colour: string
+}
+
+export type SearchKind = 'machine' | 'task'
+
+export interface SearchHit {
+  kind: SearchKind
+  id: number
+  label: string
+  sub: string
+  score: number
+  /** why this row matched */
+  reason: string
+  task?: TaskRow
+}
+
+export interface SearchAnswer {
+  hits: SearchHit[]
+  filter: string
+  reading: string
+  answered: boolean
 }
 
 export interface MachineHistoryStats {
