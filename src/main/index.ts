@@ -1,8 +1,8 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { probeSqlite, type SqliteProbe } from './db/probe'
-import { getDb } from './db/database'
+import { closeDb, getDb } from './db/database'
 import { getSummary, getSchedule, getAssets, getHistory, completePlan, getToday, deferPlan, skipPlan, recordMeterReading } from './db/maintenance'
 import { resetDemoData } from './db/seed'
 import { answerGuideQuery, GUIDE_SUGGESTIONS } from './db/guides'
@@ -11,6 +11,9 @@ import { intArg, optionalNumberArg, optionalStringArg, queryArg, reasonArg, stri
 import { initLog, logEvent } from './lib/log'
 import { runSelfTest } from './selftest'
 import { runDogfood } from './dogfood'
+import { currentTechnician, getSettings, setTechnician } from './db/settings'
+import { looksLikeOurDatabase, restoreBackup, saveBackup, suggestedBackupName } from './lib/backup'
+import { buildTodaySheet } from './reports/today-sheet'
 
 const isDev = !app.isPackaged
 
@@ -141,7 +144,7 @@ function registerIpc() {
         error: 'Already recorded — this job was just completed'
       }
     }
-    const result = completePlan(db(), id, 'Operator')
+    const result = completePlan(db(), id, currentTechnician(db()))
     if (result.ok) recentlyCompleted.set(id, Date.now())
     return result
   })
@@ -149,10 +152,10 @@ function registerIpc() {
     getToday(db(), horizonDays === undefined ? 7 : intArg(horizonDays, 'horizonDays', { min: 1, max: 90 }))
   )
   ipcMain.handle('maintenance:defer', (_e, planId: number, days: number, reason: string) =>
-    deferPlan(db(), intArg(planId, 'planId', { min: 1 }), intArg(days, 'days', { min: 1, max: 365 }), reasonArg(reason), 'Operator')
+    deferPlan(db(), intArg(planId, 'planId', { min: 1 }), intArg(days, 'days', { min: 1, max: 365 }), reasonArg(reason), currentTechnician(db()))
   )
   ipcMain.handle('maintenance:skip', (_e, planId: number, reason: string) =>
-    skipPlan(db(), intArg(planId, 'planId', { min: 1 }), reasonArg(reason), 'Operator')
+    skipPlan(db(), intArg(planId, 'planId', { min: 1 }), reasonArg(reason), currentTechnician(db()))
   )
   ipcMain.handle('maintenance:meter', (_e, assetId: number, hours: number | null, cycles: number | null) =>
     recordMeterReading(
@@ -160,7 +163,7 @@ function registerIpc() {
       intArg(assetId, 'assetId', { min: 1 }),
       optionalNumberArg(hours, 'hours', 1_000_000),
       optionalNumberArg(cycles, 'cycles', 1_000_000_000),
-      'Operator'
+      currentTechnician(db())
     )
   )
   ipcMain.handle('maintenance:reset-demo', () => {
@@ -203,6 +206,92 @@ function registerIpc() {
   ipcMain.handle('system:reprobe', async () => {
     sqliteProbe = probeSqlite(dataDir())
     return systemInfo()
+  })
+
+  /* ------------------------------------------------------- settings, backup, printing */
+
+  ipcMain.handle('settings:get', () => getSettings(db()))
+  ipcMain.handle('settings:set-technician', (_e, name: string) =>
+    setTechnician(db(), stringArg(name, 'technician', 60))
+  )
+
+  ipcMain.handle('data:backup', async () => {
+    const choice = await dialog.showSaveDialog(mainWindow!, {
+      title: 'Save a copy of your data',
+      defaultPath: join(app.getPath('documents'), suggestedBackupName()),
+      filters: [{ name: 'Factooooo backup', extensions: ['db'] }]
+    })
+    if (choice.canceled || !choice.filePath) return { ok: false, cancelled: true }
+
+    // Checkpoint first: without it the copy can miss anything still sitting in the write-ahead log.
+    const result = saveBackup(dataDir(), choice.filePath, () => {
+      db().exec('PRAGMA wal_checkpoint(TRUNCATE)')
+    })
+    logEvent(result.ok ? 'info' : 'error', 'backup', {
+      path: choice.filePath,
+      bytes: result.bytes,
+      error: result.error
+    })
+    return result
+  })
+
+  ipcMain.handle('data:restore', async () => {
+    const choice = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Restore from a backup',
+      properties: ['openFile'],
+      filters: [{ name: 'Factooooo backup', extensions: ['db'] }]
+    })
+    if (choice.canceled || !choice.filePaths[0]) return { ok: false, cancelled: true }
+
+    const source = choice.filePaths[0]
+    if (!looksLikeOurDatabase(source)) {
+      return { ok: false, error: 'That file is not a Factooooo backup.' }
+    }
+
+    // The live file must be released before it is replaced, or the copy lands on a locked file.
+    closeDb()
+    const result = restoreBackup(dataDir(), source)
+    logEvent(result.ok ? 'info' : 'error', 'restore', { source, error: result.error })
+
+    if (!result.ok) return { ok: false, error: result.error }
+
+    // A restart is the honest way to be certain nothing in memory belongs to the previous database.
+    app.relaunch()
+    setTimeout(() => app.exit(0), 300)
+    return { ok: true, path: result.previousCopy }
+  })
+
+  ipcMain.handle('report:today-sheet', async () => {
+    const summary = getSummary(db())
+    const rows = getToday(db(), 7)
+    const html = buildTodaySheet({
+      rows,
+      summary,
+      technician: currentTechnician(db()),
+      horizon: 7
+    })
+
+    const choice = await dialog.showSaveDialog(mainWindow!, {
+      title: "Save the shift sheet",
+      defaultPath: join(app.getPath('documents'), `shift-sheet-${summary.today}.pdf`),
+      filters: [{ name: 'PDF', extensions: ['pdf'] }]
+    })
+    if (choice.canceled || !choice.filePath) return { ok: false, cancelled: true }
+
+    const printer = new BrowserWindow({ show: false, width: 900, height: 1200 })
+    try {
+      await printer.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+      const pdf = await printer.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
+      writeFileSync(choice.filePath, pdf)
+      logEvent('info', 'shift sheet written', { path: choice.filePath, bytes: pdf.length })
+      await shell.openPath(choice.filePath)
+      return { ok: true, path: choice.filePath, bytes: pdf.length }
+    } catch (err) {
+      logEvent('error', 'shift sheet failed', { error: err instanceof Error ? err.message : String(err) })
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    } finally {
+      printer.destroy()
+    }
   })
   ipcMain.handle('window:minimize', () => mainWindow?.minimize())
   ipcMain.handle('window:toggle-maximize', () => {

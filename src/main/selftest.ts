@@ -356,6 +356,45 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
   await wait(300)
 
+  // 10f. The technician's name actually signs the record, and the safety tools are present
+  await js(`document.querySelector('[data-testid="technician-edit"]')?.click()`)
+  await wait(300)
+  const typedName = await js(`(() => {
+    const el = document.querySelector('[data-testid="technician-input"]')
+    if (!el) return false
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+    setter.call(el, 'Ravi Kumar')
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    return true
+  })()`)
+  await js(`document.querySelector('[data-testid="technician-save"]')?.click()`)
+  await wait(700)
+  const signed = await js(`(async () => {
+    const settings = await window.factooooo.settings.get()
+    const plan = (await window.factooooo.maintenance.schedule()).find(p => p.state === 'overdue')
+    if (!plan) return { name: settings.technician, by: null }
+    await window.factooooo.maintenance.complete(plan.planId)
+    const history = await window.factooooo.maintenance.history(5)
+    return { name: settings.technician, by: history[0]?.completedBy ?? null }
+  })()`)
+  const footerName = await js(`document.querySelector('[data-testid="technician-edit"]')?.textContent ?? ''`)
+  checks.push({
+    name: 'the technician name is saved and signs the record',
+    ok: typedName === true && signed?.name === 'Ravi Kumar' && signed?.by === 'Ravi Kumar' && footerName.includes('Ravi'),
+    detail: `saved "${signed?.name}", last completion signed by "${signed?.by}", footer "${String(footerName).trim()}"`
+  })
+  const tools = await js(`({
+    sheet: !!document.querySelector('[data-testid="print-sheet"]'),
+    backup: !!document.querySelector('[data-testid="backup-save"]'),
+    restore: !!document.querySelector('[data-testid="backup-restore"]')
+  })`)
+  checks.push({
+    name: 'backup, restore and the shift sheet are reachable',
+    ok: tools?.sheet === true && tools?.backup === true && tools?.restore === true,
+    detail: `sheet ${tools?.sheet}, backup ${tools?.backup}, restore ${tools?.restore}`
+  })
+  await shot('09-tools-and-signature')
+
   // 7b. The Today worklist: the shift view, and the three ways a job can be resolved
   await js(
     `[...document.querySelectorAll('button[role="tab"]')].find(b => b.textContent?.startsWith('Today'))?.click()`

@@ -1,5 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, CalendarClock, CheckCircle2, ClipboardList, Loader2, RotateCcw, ShieldCheck, Wrench } from 'lucide-react'
+import {
+  AlertTriangle,
+  CalendarClock,
+  CheckCircle2,
+  ClipboardList,
+  Download,
+  Loader2,
+  Pencil,
+  Printer,
+  RotateCcw,
+  ShieldCheck,
+  Upload,
+  Wrench
+} from 'lucide-react'
 import type { AskAnswer } from '@shared/types'
 import { fmtDate } from '@/lib/format'
 import { useMaintenance } from '@/hooks/useMaintenance'
@@ -49,7 +62,45 @@ export default function Maintenance() {
   const [filter, setFilter] = useState<Filter>('all')
   const [toast, setToast] = useState<string | null>(null)
   const [systemInfo, setSystemInfo] = useState('')
-  const [confirmReset, setConfirmReset] = useState(false)
+  const [confirmMode, setConfirmMode] = useState<null | 'reset' | 'restore'>(null)
+  const [technician, setTechnician] = useState('Operator')
+  const [editingTech, setEditingTech] = useState(false)
+  const [techDraft, setTechDraft] = useState('')
+  const [busyTool, setBusyTool] = useState<string | null>(null)
+
+  // The name that signs every action lives in the database, so a backup carries it with the records.
+  useEffect(() => {
+    void window.factooooo.settings.get().then((s) => setTechnician(s.technician))
+  }, [])
+
+  const saveTechnician = async () => {
+    const next = await window.factooooo.settings.setTechnician(techDraft)
+    setTechnician(next.technician)
+    setEditingTech(false)
+    setToast(`Records will be signed by ${next.technician}`)
+  }
+
+  const doBackup = async () => {
+    setBusyTool('backup')
+    const res = await window.factooooo.data.backup()
+    setBusyTool(null)
+    if (res.ok) setToast(`Backup saved · ${Math.max(1, Math.round((res.bytes ?? 0) / 1024))} KB`)
+    else if (!res.cancelled) setToast(`Backup failed: ${res.error ?? 'unknown error'}`)
+  }
+
+  const doRestore = async () => {
+    setConfirmMode(null)
+    const res = await window.factooooo.data.restore()
+    if (!res.ok && !res.cancelled) setToast(`Restore failed: ${res.error ?? 'unknown error'}`)
+  }
+
+  const doSheet = async () => {
+    setBusyTool('sheet')
+    const res = await window.factooooo.report.todaySheet()
+    setBusyTool(null)
+    if (res.ok) setToast('Shift sheet saved and opened · print it from there')
+    else if (!res.cancelled) setToast(`Could not make the sheet: ${res.error ?? 'unknown error'}`)
+  }
 
   // A result chosen in the palette becomes a place: switch to the right tab, mark the row, and let
   // the palette close behind it.
@@ -275,26 +326,99 @@ export default function Maintenance() {
         </div>
       )}
 
-      {/* footer */}
-      <div className="mt-4 flex flex-wrap items-center gap-3 pb-2 text-[10.5px] text-ink-mute/70">
-        <span className="flex items-center gap-1.5">
-          <Wrench size={10} aria-hidden="true" />
-          Planned maintenance workspace · focused build
-        </span>
+      {/* who signs the record, and the tools that protect it */}
+      <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line/60 pt-3 text-[10.5px] text-ink-mute">
+        <span className="eyebrow">Signed by</span>
+        {editingTech ? (
+          <span className="flex items-center gap-1.5">
+            <input
+              autoFocus
+              value={techDraft}
+              onChange={(e) => setTechDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void saveTechnician()
+                if (e.key === 'Escape') setEditingTech(false)
+              }}
+              data-testid="technician-input"
+              maxLength={60}
+              className="w-[150px] rounded border border-line bg-elevated px-2 py-1 text-[11px] text-ink focus:outline-none"
+            />
+            <button
+              onClick={() => void saveTechnician()}
+              data-testid="technician-save"
+              className="rounded border border-teal/30 bg-teal/[0.08] px-2 py-1 text-[10.5px] text-teal"
+            >
+              Save
+            </button>
+            <button onClick={() => setEditingTech(false)} className="rounded border border-line px-2 py-1 text-[10.5px]">
+              Cancel
+            </button>
+          </span>
+        ) : (
+          <button
+            onClick={() => {
+              setTechDraft(technician)
+              setEditingTech(true)
+            }}
+            data-testid="technician-edit"
+            title="Change the name written into the maintenance record"
+            className="flex items-center gap-1.5 rounded border border-line bg-elevated px-2 py-1 text-[10.5px] text-ink-dim hover:border-line-strong hover:text-ink"
+          >
+            {technician}
+            <Pencil size={9.5} aria-hidden="true" />
+          </button>
+        )}
+
         <span className="h-3 w-px bg-line" aria-hidden="true" />
         <span className="num truncate">{systemInfo}</span>
-        <button
-          onClick={() => setConfirmReset(true)}
-          data-testid="reset-demo"
-          className="ml-auto flex items-center gap-1.5 rounded border border-line px-2 py-1 text-[10px] text-ink-mute transition-colors hover:border-line-strong hover:text-ink-dim"
-          title="Restore the demonstration dataset to its original state"
-        >
-          <RotateCcw size={10} aria-hidden="true" />
-          Reset demo data
-        </button>
+
+        <span className="ml-auto flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => void doSheet()}
+            disabled={busyTool === 'sheet'}
+            data-testid="print-sheet"
+            title="Save a printable one-page sheet of today's work"
+            className="flex items-center gap-1.5 rounded border border-line px-2 py-1 text-[10px] text-ink-dim hover:border-line-strong hover:text-ink disabled:opacity-50"
+          >
+            {busyTool === 'sheet' ? <Loader2 size={10} className="animate-spin" /> : <Printer size={10} aria-hidden="true" />}
+            Shift sheet
+          </button>
+          <button
+            onClick={() => void doBackup()}
+            disabled={busyTool === 'backup'}
+            data-testid="backup-save"
+            title="Save a copy of all your data to a file you choose"
+            className="flex items-center gap-1.5 rounded border border-line px-2 py-1 text-[10px] text-ink-dim hover:border-line-strong hover:text-ink disabled:opacity-50"
+          >
+            {busyTool === 'backup' ? <Loader2 size={10} className="animate-spin" /> : <Download size={10} aria-hidden="true" />}
+            Save backup
+          </button>
+          <button
+            onClick={() => setConfirmMode('restore')}
+            data-testid="backup-restore"
+            title="Replace your data with one of your backup files"
+            className="flex items-center gap-1.5 rounded border border-line px-2 py-1 text-[10px] text-ink-dim hover:border-line-strong hover:text-ink"
+          >
+            <Upload size={10} aria-hidden="true" />
+            Restore
+          </button>
+          <button
+            onClick={() => setConfirmMode('reset')}
+            data-testid="reset-demo"
+            className="flex items-center gap-1.5 rounded border border-line px-2 py-1 text-[10px] text-ink-mute hover:border-line-strong hover:text-ink-dim"
+            title="Restore the demonstration dataset to its original state"
+          >
+            <RotateCcw size={10} aria-hidden="true" />
+            Reset demo
+          </button>
+        </span>
       </div>
-      {/* Destructive action: a single click used to erase history with no way back. */}
-      {confirmReset && (
+      <div className="flex items-center gap-1.5 pb-2 pt-1 text-[10px] text-ink-mute/60">
+        <Wrench size={9} aria-hidden="true" />
+        Planned maintenance workspace · focused build
+      </div>
+      {/* Destructive actions: a single click used to erase history with no way back. */}
+      {confirmMode && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-void/70 px-4 backdrop-blur-sm">
           <div
             role="alertdialog"
@@ -304,28 +428,33 @@ export default function Maintenance() {
             className="w-full max-w-[420px] rounded-xl border border-line-strong bg-panel p-5 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.8)]"
           >
             <h2 id="reset-title" className="text-[14px] font-semibold text-ink">
-              Reset the demonstration data?
+              {confirmMode === 'reset' ? 'Reset the demonstration data?' : 'Replace your data with a backup?'}
             </h2>
             <p className="mt-2 text-[12px] leading-relaxed text-ink-dim">
-              This deletes every completion, deferral, skip and meter reading in this database and puts the
-              demonstration plant back as it was. There is no undo, and no backup is taken.
+              {confirmMode === 'reset'
+                ? 'This deletes every completion, deferral, skip and meter reading in this database and puts the demonstration plant back as it was. There is no undo, and no backup is taken.'
+                : 'You choose a backup file next. Everything currently in the app is replaced by it. A dated copy of your current data is kept beside the database, and the app restarts.'}
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button
-                onClick={() => setConfirmReset(false)}
+                onClick={() => setConfirmMode(null)}
                 className="rounded border border-line px-3 py-1.5 text-[11.5px] text-ink-mute hover:text-ink-dim"
               >
                 Keep my data
               </button>
               <button
                 onClick={() => {
-                  setConfirmReset(false)
-                  void reset()
+                  if (confirmMode === 'reset') {
+                    setConfirmMode(null)
+                    void reset()
+                  } else {
+                    void doRestore()
+                  }
                 }}
                 data-testid="reset-confirm"
                 className="rounded border border-danger/40 bg-danger/[0.1] px-3 py-1.5 text-[11.5px] font-medium text-danger hover:bg-danger/15"
               >
-                Reset everything
+                {confirmMode === 'reset' ? 'Reset everything' : 'Choose a backup file'}
               </button>
             </div>
           </div>

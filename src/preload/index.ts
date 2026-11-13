@@ -8,6 +8,17 @@ const api: FactoooooApi = {
     firstPaint: () => ipcRenderer.invoke('system:first-paint'),
     reportError: (message: string) => ipcRenderer.invoke('system:report-error', message)
   },
+  settings: {
+    get: () => ipcRenderer.invoke('settings:get'),
+    setTechnician: (name: string) => ipcRenderer.invoke('settings:set-technician', name)
+  },
+  data: {
+    backup: () => ipcRenderer.invoke('data:backup'),
+    restore: () => ipcRenderer.invoke('data:restore')
+  },
+  report: {
+    todaySheet: () => ipcRenderer.invoke('report:today-sheet')
+  },
   maintenance: {
     summary: () => ipcRenderer.invoke('maintenance:summary'),
     schedule: () => ipcRenderer.invoke('maintenance:schedule'),
