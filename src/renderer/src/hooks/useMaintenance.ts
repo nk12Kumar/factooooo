@@ -13,33 +13,49 @@ export function useMaintenance() {
   const [schedule, setSchedule] = useState<ScheduleRow[]>([])
   const [assets, setAssets] = useState<AssetRow[]>([])
   const [history, setHistory] = useState<HistoryRow[]>([])
+  const [today, setToday] = useState<ScheduleRow[]>([])
+  const [horizon, setHorizon] = useState(7)
   const [loading, setLoading] = useState(true)
   const [busyPlan, setBusyPlan] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
-    try {
-      const [s, sc, a, h] = await Promise.all([
-        window.factooooo.maintenance.summary(),
-        window.factooooo.maintenance.schedule(),
-        window.factooooo.maintenance.assets(),
-        window.factooooo.maintenance.history(60)
-      ])
-      setSummary(s)
-      setSchedule(sc)
-      setAssets(a)
-      setHistory(h)
-      setError(null)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+  const load = useCallback(
+    async (nextHorizon = horizon) => {
+      try {
+        const [s, sc, a, h, t] = await Promise.all([
+          window.factooooo.maintenance.summary(),
+          window.factooooo.maintenance.schedule(),
+          window.factooooo.maintenance.assets(),
+          window.factooooo.maintenance.history(60),
+          window.factooooo.maintenance.today(nextHorizon)
+        ])
+        setSummary(s)
+        setSchedule(sc)
+        setAssets(a)
+        setHistory(h)
+        setToday(t)
+        setError(null)
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err))
+      } finally {
+        setLoading(false)
+      }
+    },
+    [horizon]
+  )
 
   useEffect(() => {
     void load()
   }, [load])
+
+  const setHorizonAndLoad = useCallback(
+    async (days: number) => {
+      setHorizon(days)
+      setLoading(true)
+      await load(days)
+    },
+    [load]
+  )
 
   const complete = useCallback(
     async (planId: number) => {
@@ -65,5 +81,53 @@ export function useMaintenance() {
     await load()
   }, [load])
 
-  return { summary, schedule, assets, history, loading, busyPlan, error, complete, reset, reload: load }
+  /** Defer/skip/meter all change the schedule, so everything is refetched rather than patched. */
+  const defer = useCallback(
+    async (planId: number, days: number, reason: string) => {
+      const res = await window.factooooo.maintenance.defer(planId, days, reason)
+      if (!res.ok) setError(res.error ?? 'Could not defer this job')
+      await load()
+      return res.ok
+    },
+    [load]
+  )
+
+  const skip = useCallback(
+    async (planId: number, reason: string) => {
+      const res = await window.factooooo.maintenance.skip(planId, reason)
+      if (!res.ok) setError(res.error ?? 'Could not record the skip')
+      await load()
+      return res.ok
+    },
+    [load]
+  )
+
+  const recordMeter = useCallback(
+    async (assetId: number, hours: number | null, cycles: number | null) => {
+      const res = await window.factooooo.maintenance.meter(assetId, hours, cycles)
+      if (!res.ok) setError(res.error ?? 'Could not save the reading')
+      await load()
+      return res.ok
+    },
+    [load]
+  )
+
+  return {
+    summary,
+    schedule,
+    assets,
+    history,
+    today,
+    horizon,
+    setHorizon: setHorizonAndLoad,
+    loading,
+    busyPlan,
+    error,
+    complete,
+    defer,
+    skip,
+    recordMeter,
+    reset,
+    reload: load
+  }
 }

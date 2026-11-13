@@ -4,14 +4,16 @@ import type { AskAnswer } from '@shared/types'
 import { fmtDate } from '@/lib/format'
 import { useMaintenance } from '@/hooks/useMaintenance'
 import Kpi from '@/components/maintenance/Kpi'
+import TodayList from '@/components/maintenance/TodayList'
 import ScheduleList from '@/components/maintenance/ScheduleList'
 import AssetsTable from '@/components/maintenance/AssetsTable'
 import HistoryTable from '@/components/maintenance/HistoryTable'
 
-type Tab = 'schedule' | 'assets' | 'history'
+type Tab = 'today' | 'schedule' | 'assets' | 'history'
 type Filter = 'all' | 'overdue' | 'week' | 'month'
 
 const TABS: { id: Tab; label: string }[] = [
+  { id: 'today', label: 'Today' },
   { id: 'schedule', label: 'Schedule' },
   { id: 'assets', label: 'Assets' },
   { id: 'history', label: 'History' }
@@ -25,8 +27,24 @@ const FILTERS: { id: Filter; label: string }[] = [
 ]
 
 export default function Maintenance() {
-  const { summary, schedule, assets, history, loading, busyPlan, error, complete, reset } = useMaintenance()
-  const [tab, setTab] = useState<Tab>('schedule')
+  const {
+    summary,
+    schedule,
+    assets,
+    history,
+    today,
+    horizon,
+    setHorizon,
+    loading,
+    busyPlan,
+    error,
+    complete,
+    defer,
+    skip,
+    recordMeter,
+    reset
+  } = useMaintenance()
+  const [tab, setTab] = useState<Tab>('today')
   const [filter, setFilter] = useState<Filter>('all')
   const [toast, setToast] = useState<string | null>(null)
   const [systemInfo, setSystemInfo] = useState('')
@@ -49,6 +67,24 @@ export default function Maintenance() {
     if (res?.ok) setToast(`Job recorded · next due ${fmtDate(res.nextDue)}${res.onTime ? '' : ' · completed late'}`)
   }
 
+  const onDefer = async (planId: number, days: number, reason: string) => {
+    const ok = await defer(planId, days, reason)
+    if (ok) setToast(`Deferred by ${days} day${days === 1 ? '' : 's'} · reason recorded`)
+    return ok
+  }
+
+  const onSkip = async (planId: number, reason: string) => {
+    const ok = await skip(planId, reason)
+    if (ok) setToast('Skip recorded · the job stays on the overdue list')
+    return ok
+  }
+
+  const onMeter = async (assetId: number, hours: number | null, cycles: number | null) => {
+    const ok = await recordMeter(assetId, hours, cycles)
+    if (ok) setToast('Reading saved · usage-based plans recalculated')
+    return ok
+  }
+
   const filtered = useMemo(() => {
     if (filter === 'overdue') return schedule.filter((r) => r.state === 'overdue')
     if (filter === 'week') return schedule.filter((r) => r.daysUntil <= 7)
@@ -56,7 +92,7 @@ export default function Maintenance() {
     return schedule
   }, [schedule, filter])
 
-  const counts = { schedule: schedule.length, assets: assets.length, history: history.length }
+  const counts = { today: today.length, schedule: schedule.length, assets: assets.length, history: history.length }
 
   return (
     <div className="mx-auto max-w-[1240px] px-7 py-6">
@@ -70,8 +106,9 @@ export default function Maintenance() {
             </span>
           </div>
           <p className="mt-1 max-w-[700px] text-[12.5px] leading-relaxed text-ink-dim">
-            Every asset, maintenance plan and due date below is a real database row. Completing a job writes
-            history and rolls the schedule forward by one interval, or re-baselines a usage counter.
+            Today is the shift worklist: what to do now, in order. Every asset, plan and due date below is a
+            real database row — completing, deferring or skipping a job writes an event, so the record always
+            says what happened, who did it and why.
           </p>
         </div>
         <div className="shrink-0 text-right">
@@ -187,8 +224,19 @@ export default function Maintenance() {
         </div>
       ) : (
         <div id={`panel-${tab}`} role="tabpanel">
+          {tab === 'today' && (
+            <TodayList
+              rows={today}
+              horizon={horizon}
+              onHorizonChange={(d) => void setHorizon(d)}
+              busyPlan={busyPlan}
+              onComplete={onComplete}
+              onDefer={onDefer}
+              onSkip={onSkip}
+            />
+          )}
           {tab === 'schedule' && <ScheduleList rows={filtered} busyPlan={busyPlan} onComplete={onComplete} />}
-          {tab === 'assets' && <AssetsTable assets={assets} />}
+          {tab === 'assets' && <AssetsTable assets={assets} onRecordMeter={onMeter} />}
           {tab === 'history' && <HistoryTable history={history} />}
         </div>
       )}

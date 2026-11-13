@@ -38,3 +38,20 @@ export function queryArg(value: unknown): string {
   const text = stringArg(value ?? '', 'query', 400).trim()
   return text
 }
+
+/** A reason is required when a job is deferred or skipped: an unexplained date change is useless. */
+export function reasonArg(value: unknown): string {
+  const text = stringArg(value ?? '', 'reason', 200).trim()
+  if (text.length === 0) throw new IpcInputError('A reason is required')
+  return text
+}
+
+/** Optional non-negative number: null and undefined both mean "not supplied". */
+export function optionalNumberArg(value: unknown, name: string, max: number): number | null {
+  if (value === undefined || value === null || value === '') return null
+  const n = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(n)) throw new IpcInputError(`${name} must be a number`)
+  if (n < 0) throw new IpcInputError(`${name} must not be negative`)
+  if (n > max) throw new IpcInputError(`${name} is implausibly large`)
+  return n
+}

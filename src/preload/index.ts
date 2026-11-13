@@ -5,6 +5,7 @@ const api: FactoooooApi = {
   system: {
     info: () => ipcRenderer.invoke('system:info'),
     reprobe: () => ipcRenderer.invoke('system:reprobe'),
+    firstPaint: () => ipcRenderer.invoke('system:first-paint'),
     reportError: (message: string) => ipcRenderer.invoke('system:report-error', message)
   },
   maintenance: {
@@ -13,7 +14,13 @@ const api: FactoooooApi = {
     assets: () => ipcRenderer.invoke('maintenance:assets'),
     history: (limit?: number) => ipcRenderer.invoke('maintenance:history', limit ?? 40),
     complete: (planId: number) => ipcRenderer.invoke('maintenance:complete', planId),
-    resetDemo: () => ipcRenderer.invoke('maintenance:reset-demo')
+    resetDemo: () => ipcRenderer.invoke('maintenance:reset-demo'),
+    today: (horizonDays?: number) => ipcRenderer.invoke('maintenance:today', horizonDays ?? 7),
+    defer: (planId: number, days: number, reason: string) =>
+      ipcRenderer.invoke('maintenance:defer', planId, days, reason),
+    skip: (planId: number, reason: string) => ipcRenderer.invoke('maintenance:skip', planId, reason),
+    meter: (assetId: number, hours: number | null, cycles: number | null) =>
+      ipcRenderer.invoke('maintenance:meter', assetId, hours, cycles)
   },
   assistant: {
     search: (query: string, assetTag?: string) => ipcRenderer.invoke('assistant:search', query, assetTag),

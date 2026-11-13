@@ -4,6 +4,8 @@ import type {
   AssetRow,
   HistoryRow,
   MaintenanceSummary,
+  MeterReadingResult,
+  PlanActionResult,
   ScheduleRow
 } from '../../shared/types'
 
@@ -334,6 +336,11 @@ export function completePlan(db: Db, planId: number, completedBy = 'Operator'): 
       db.prepare('UPDATE pm_plans SET last_done = ?, next_due = ? WHERE id = ?').run(today, nextDue, planId)
     }
 
+    db.prepare(
+      `INSERT INTO maintenance_events (plan_id, asset_id, kind, at, by_user, reason, detail, source)
+       VALUES (?, ?, 'complete', ?, ?, NULL, ?, 'sim')`
+    ).run(planId, plan.asset_id, today, completedBy, onTime ? 'on time' : 'late')
+
     db.exec('COMMIT')
   } catch (err) {
     db.exec('ROLLBACK')
@@ -348,4 +355,180 @@ export function completePlan(db: Db, planId: number, completedBy = 'Operator'): 
   }
 
   return { ok: true, planId, completedAt: today, nextDue, onTime }
+}
+
+/* ------------------------------------------------------------------ the daily worklist */
+
+/**
+ * What a technician should actually work on: everything overdue plus everything falling due inside
+ * the horizon, ordered by urgency and then by how critical the machine is. The schedule view answers
+ * "what exists"; this answers "what do I do now".
+ */
+export function getToday(db: Db, horizonDays = 7): ScheduleRow[] {
+  const criticalityRank: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 }
+  return getSchedule(db)
+    .filter((r) => {
+      if (r.state === 'overdue') return true
+      // "Overdue only" means exactly that, even for usage-based plans with no calendar date.
+      if (horizonDays === 0) return false
+      if (r.trigger === 'meter') return r.state === 'due-soon'
+      return r.daysUntil <= horizonDays
+    })
+    .sort(
+      (a, b) =>
+        STATE_RANK[a.state] - STATE_RANK[b.state] ||
+        (criticalityRank[a.criticality] ?? 9) - (criticalityRank[b.criticality] ?? 9) ||
+        a.daysUntil - b.daysUntil
+    )
+}
+
+interface PlanRowMinimal {
+  id: number
+  asset_id: number
+  trigger_type: 'calendar' | 'meter'
+  next_due: string
+  title: string
+}
+
+function loadPlan(db: Db, planId: number): PlanRowMinimal | undefined {
+  return db
+    .prepare('SELECT id, asset_id, trigger_type, next_due, title FROM pm_plans WHERE id = ?')
+    .get(planId) as PlanRowMinimal | undefined
+}
+
+/**
+ * Push a job out by a number of days, with a reason. This is a planning decision, not a lie: the due
+ * date really moves and the event trail records who moved it, from what date, and why. Usage-based
+ * plans cannot be deferred by date because their trigger is the machine counter, not the calendar.
+ */
+export function deferPlan(
+  db: Db,
+  planId: number,
+  days: number,
+  reason: string,
+  byUser = 'Operator'
+): PlanActionResult {
+  const plan = loadPlan(db, planId)
+  if (!plan) return { ok: false, planId, error: 'Plan not found' }
+  if (plan.trigger_type === 'meter') {
+    return { ok: false, planId, error: 'Usage-based plans cannot be deferred by date' }
+  }
+
+  const today = todayIso()
+  const nextDue = addDays(today, days)
+
+  db.exec('BEGIN')
+  try {
+    db.prepare('UPDATE pm_plans SET next_due = ? WHERE id = ?').run(nextDue, planId)
+    db.prepare(
+      `INSERT INTO maintenance_events (plan_id, asset_id, kind, at, by_user, reason, detail, source)
+       VALUES (?, ?, 'defer', ?, ?, ?, ?, 'sim')`
+    ).run(planId, plan.asset_id, today, byUser, reason, `${plan.next_due} → ${nextDue}`)
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    return { ok: false, planId, error: err instanceof Error ? err.message : String(err) }
+  }
+
+  return { ok: true, planId, nextDue }
+}
+
+/**
+ * Record that a job was not done. The due date deliberately does not move — the job stays overdue,
+ * because pretending otherwise is how a maintenance log becomes fiction.
+ */
+export function skipPlan(db: Db, planId: number, reason: string, byUser = 'Operator'): PlanActionResult {
+  const plan = loadPlan(db, planId)
+  if (!plan) return { ok: false, planId, error: 'Plan not found' }
+
+  try {
+    db.prepare(
+      `INSERT INTO maintenance_events (plan_id, asset_id, kind, at, by_user, reason, detail, source)
+       VALUES (?, ?, 'skip', ?, ?, ?, ?, 'sim')`
+    ).run(planId, plan.asset_id, todayIso(), byUser, reason, plan.next_due)
+  } catch (err) {
+    return { ok: false, planId, error: err instanceof Error ? err.message : String(err) }
+  }
+
+  return { ok: true, planId, nextDue: plan.next_due }
+}
+
+/**
+ * Record a counter reading. Meters are cumulative, so a reading lower than the current value is
+ * rejected rather than silently accepted — that is almost always a typo, and it would corrupt every
+ * usage-based plan on the asset.
+ */
+export function recordMeterReading(
+  db: Db,
+  assetId: number,
+  hours: number | null,
+  cycles: number | null,
+  byUser = 'Operator'
+): MeterReadingResult {
+  const asset = db
+    .prepare('SELECT id, tag, runtime_hours, cycle_count FROM assets WHERE id = ?')
+    .get(assetId) as { id: number; tag: string; runtime_hours: number; cycle_count: number } | undefined
+
+  if (!asset) {
+    return { ok: false, assetTag: '', hours: 0, cycles: 0, plansAffected: 0, error: 'Asset not found' }
+  }
+
+  const nextHours = hours ?? asset.runtime_hours
+  const nextCycles = cycles ?? asset.cycle_count
+
+  if (nextHours < asset.runtime_hours) {
+    return {
+      ok: false,
+      assetTag: asset.tag,
+      hours: asset.runtime_hours,
+      cycles: asset.cycle_count,
+      plansAffected: 0,
+      error: `Hours cannot go backwards (current ${asset.runtime_hours})`
+    }
+  }
+  if (nextCycles < asset.cycle_count) {
+    return {
+      ok: false,
+      assetTag: asset.tag,
+      hours: asset.runtime_hours,
+      cycles: asset.cycle_count,
+      plansAffected: 0,
+      error: `Cycles cannot go backwards (current ${asset.cycle_count})`
+    }
+  }
+
+  const before = new Map(getSchedule(db).filter((p) => p.assetId === assetId).map((p) => [p.planId, p.state]))
+  const today = todayIso()
+
+  db.exec('BEGIN')
+  try {
+    db.prepare('INSERT INTO meter_readings (asset_id, recorded_at, hours, cycles, source) VALUES (?, ?, ?, ?, ?)').run(
+      assetId,
+      today,
+      nextHours,
+      nextCycles,
+      'sim'
+    )
+    db.prepare('UPDATE assets SET runtime_hours = ?, cycle_count = ? WHERE id = ?').run(nextHours, nextCycles, assetId)
+    db.prepare(
+      `INSERT INTO maintenance_events (plan_id, asset_id, kind, at, by_user, reason, detail, source)
+       VALUES (NULL, ?, 'meter', ?, ?, NULL, ?, 'sim')`
+    ).run(assetId, today, byUser, `${nextHours} h / ${nextCycles} cycles`)
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    return {
+      ok: false,
+      assetTag: asset.tag,
+      hours: asset.runtime_hours,
+      cycles: asset.cycle_count,
+      plansAffected: 0,
+      error: err instanceof Error ? err.message : String(err)
+    }
+  }
+
+  const after = getSchedule(db).filter((p) => p.assetId === assetId)
+  const plansAffected = after.filter((p) => before.get(p.planId) !== p.state).length
+
+  return { ok: true, assetTag: asset.tag, hours: nextHours, cycles: nextCycles, plansAffected }
 }

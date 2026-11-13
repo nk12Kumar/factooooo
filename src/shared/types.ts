@@ -49,6 +49,7 @@ export interface FactoooooApi {
   system: {
     info: () => Promise<SystemInfo>
     reprobe: () => Promise<SystemInfo>
+    firstPaint: () => Promise<{ ok: boolean }>
     reportError: (message: string) => Promise<{ ok: boolean }>
   }
   maintenance: {
@@ -58,6 +59,10 @@ export interface FactoooooApi {
     history: (limit?: number) => Promise<HistoryRow[]>
     complete: (planId: number) => Promise<CompletionResult>
     resetDemo: () => Promise<{ ok: boolean }>
+    today: (horizonDays?: number) => Promise<ScheduleRow[]>
+    defer: (planId: number, days: number, reason: string) => Promise<PlanActionResult>
+    skip: (planId: number, reason: string) => Promise<PlanActionResult>
+    meter: (assetId: number, hours: number | null, cycles: number | null) => Promise<MeterReadingResult>
   }
   assistant: {
     search: (query: string, assetTag?: string) => Promise<GuideAnswer>
@@ -163,6 +168,24 @@ export interface CompletionResult {
   completedAt: string
   nextDue: string
   onTime: boolean
+  error?: string
+}
+
+export interface PlanActionResult {
+  ok: boolean
+  planId: number
+  error?: string
+  /** set by a deferral: the new due date */
+  nextDue?: string
+}
+
+export interface MeterReadingResult {
+  ok: boolean
+  assetTag: string
+  hours: number
+  cycles: number
+  /** usage plans that changed due state as a result of the new reading */
+  plansAffected: number
   error?: string
 }
 

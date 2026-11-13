@@ -46,7 +46,7 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   checks.push({ name: 'renderer mounted', ok: hasSidebar === true, detail: `title="${title}"` })
 
   // 2. Focused navigation: one active workspace, eleven correctly disabled entries
-  const activeNav = await js(`document.querySelectorAll('aside a').length`)
+  const activeNav = await js(`document.querySelectorAll('aside [data-nav-primary]').length`)
   const laterEntries = await js(`document.querySelectorAll('[data-module-later]').length`)
   checks.push({ name: 'single active workspace in sidebar', ok: activeNav === 1, detail: `${activeNav} active link` })
   checks.push({ name: 'other modules grayed out', ok: laterEntries === 11, detail: `${laterEntries} disabled entries` })
@@ -82,6 +82,12 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
     ok: typeof ipc?.plans === 'number' && ipc.plans >= 20,
     detail: `${ipc?.plans} plans, ${ipc?.overdue} overdue, ${ipc?.compliance}% compliance`
   })
+
+  // Today is the default view; the schedule-level checks below address plan rows, so switch first.
+  await js(
+    `[...document.querySelectorAll('button[role="tab"]')].find(b => b.textContent?.startsWith('Schedule'))?.click()`
+  )
+  await wait(400)
 
   // 5. Workspace renders with real rows and a provenance label
   const heading = await js(`document.querySelector('main h1')?.textContent ?? ''`)
@@ -157,6 +163,7 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   const assetRows = await js(`document.querySelectorAll('[data-testid="asset-row"]').length`)
   checks.push({ name: 'assets tab lists equipment', ok: assetRows >= 10, detail: `${assetRows} asset rows` })
   await shot('03-maintenance-assets')
+
 
   // 8. Sidebar collapse still behaves
   await js(`[...document.querySelectorAll('button')].find(b => b.textContent?.startsWith('Schedule'))?.click()`)
@@ -271,6 +278,87 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
 
   await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
   await wait(300)
+
+  // 7b. The Today worklist: the shift view, and the three ways a job can be resolved
+  await js(
+    `[...document.querySelectorAll('button[role="tab"]')].find(b => b.textContent?.startsWith('Today'))?.click()`
+  )
+  await wait(500)
+  const todayRows = await js(`document.querySelectorAll('[data-today-plan]').length`)
+  const todayFirst = await js(
+    `document.querySelector('[data-today-trigger="calendar"]')?.getAttribute('data-today-plan') ?? null`
+  )
+  checks.push({
+    name: 'today worklist shows what to do now',
+    ok: todayRows > 0,
+    detail: `${todayRows} jobs in the worklist`
+  })
+  await shot('04-today-worklist')
+
+  const setValue = (sel: string, value: string) =>
+    js(`(() => {
+      const el = document.querySelector('${sel}')
+      if (!el) return false
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      setter.call(el, '${value}')
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+      return true
+    })()`)
+
+  // Defer: reason recorded, date moved, job leaves the 7-day list
+  await js(`document.querySelector('[data-today-trigger="calendar"] [data-testid="today-defer"]')?.click()`)
+  await wait(300)
+  const deferFormOpen = await js(`!!document.querySelector('[data-testid="today-days"]')`)
+  await setValue('[data-testid="today-days"]', '21')
+  await js(`document.querySelector('[data-testid="today-confirm"]')?.click()`)
+  await wait(1200)
+  const deferToast = await js(`document.querySelector('[data-testid="toast"]')?.textContent ?? ''`)
+  const deferredStillListed = await js(`!!document.querySelector('[data-today-plan="${todayFirst}"]')`)
+  checks.push({
+    name: 'deferring a job records a reason and moves the date',
+    ok: deferFormOpen === true && deferToast.includes('Deferred by 21') && deferredStillListed === false,
+    detail: `form ${deferFormOpen ? 'opened' : 'MISSING'}, toast "${deferToast.replace(/\s+/g, ' ').slice(0, 46)}"`
+  })
+
+  // Skip: reason recorded, job stays on the list because it is still not done
+  const skipTarget = await js(`document.querySelector('[data-today-plan]')?.getAttribute('data-today-plan') ?? null`)
+  await js(`document.querySelector('[data-today-plan] [data-testid="today-skip"]')?.click()`)
+  await wait(300)
+  await js(`document.querySelector('[data-testid="today-confirm"]')?.click()`)
+  await wait(1200)
+  const skipToast = await js(`document.querySelector('[data-testid="toast"]')?.textContent ?? ''`)
+  const skippedStillListed = await js(`!!document.querySelector('[data-today-plan="${skipTarget}"]')`)
+  checks.push({
+    name: 'skipping records the reason and keeps the job visible',
+    ok: skipToast.includes('Skip recorded') && skippedStillListed === true,
+    detail: `toast "${skipToast.replace(/\s+/g, ' ').slice(0, 46)}", still listed ${skippedStillListed}`
+  })
+
+  // Meter capture from the asset register
+  await js(
+    `[...document.querySelectorAll('button[role="tab"]')].find(b => b.textContent?.startsWith('Assets'))?.click()`
+  )
+  await wait(500)
+  await js(`document.querySelector('[data-testid="meter-edit"]')?.click()`)
+  await wait(300)
+  const meterFormOpen = await js(`!!document.querySelector('[data-testid="meter-hours"]')`)
+  const bumped = await js(`(() => {
+    const el = document.querySelector('[data-testid="meter-hours"]')
+    if (!el) return false
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+    setter.call(el, String(Number(el.value) + 25))
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    return true
+  })()`)
+  await js(`document.querySelector('[data-testid="meter-save"]')?.click()`)
+  await wait(1200)
+  const meterToast = await js(`document.querySelector('[data-testid="toast"]')?.textContent ?? ''`)
+  checks.push({
+    name: 'a counter reading can be recorded from the asset register',
+    ok: meterFormOpen === true && bumped === true && meterToast.includes('Reading saved'),
+    detail: `toast "${meterToast.replace(/\s+/g, ' ').slice(0, 46)}"`
+  })
+  await shot('05-meter-reading')
 
   // 9. Window control IPC round-trip
   const maxState = await js(`window.factooooo.win.isMaximized()`)

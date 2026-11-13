@@ -12,7 +12,7 @@ import type { Db } from './driver'
  * Assets therefore carry runtime hours and a cycle count, which meter-triggered plans measure
  * against. Both are columns on the row, so a usage-based due state is never guessed by the UI.
  */
-export const SCHEMA_VERSION = 3
+export const SCHEMA_VERSION = 4
 
 /**
  * Migration strategy.
@@ -95,6 +95,36 @@ export function migrate(db: Db): void {
     );
 
     CREATE INDEX IF NOT EXISTS idx_sections_guide ON guide_sections(guide_id);
+
+    -- Append-only trail of what happened to a plan. Completing, deferring, skipping and meter
+    -- updates land here, so an auditor can see who moved a date and why, which the history table
+    -- alone cannot answer because it only records completions.
+    CREATE TABLE IF NOT EXISTS maintenance_events (
+      id       INTEGER PRIMARY KEY,
+      plan_id  INTEGER,
+      asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+      kind     TEXT NOT NULL CHECK (kind IN ('complete','defer','skip','meter')),
+      at       TEXT NOT NULL,
+      by_user  TEXT NOT NULL,
+      reason   TEXT,
+      detail   TEXT,
+      source   TEXT NOT NULL DEFAULT 'sim'
+    );
+
+    -- Meter readings as a time series rather than a single overwritten number: a rate and a history
+    -- are what a "due in about six days" estimate needs later.
+    CREATE TABLE IF NOT EXISTS meter_readings (
+      id          INTEGER PRIMARY KEY,
+      asset_id    INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+      recorded_at TEXT NOT NULL,
+      hours       REAL,
+      cycles      REAL,
+      source      TEXT NOT NULL DEFAULT 'sim'
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_events_plan  ON maintenance_events(plan_id);
+    CREATE INDEX IF NOT EXISTS idx_events_at    ON maintenance_events(at);
+    CREATE INDEX IF NOT EXISTS idx_meter_asset  ON meter_readings(asset_id, recorded_at);
   `)
 
   // v1 → v2: usage-based triggers. Guarded by user_version so it runs once per database.
