@@ -7,6 +7,7 @@ import { getSummary, getSchedule, getAssets, getHistory, completePlan } from './
 import { resetDemoData } from './db/seed'
 import { answerGuideQuery, GUIDE_SUGGESTIONS } from './db/guides'
 import { askDatabase, looksLikeDataQuestion } from './db/ask'
+import { intArg, optionalStringArg, queryArg } from './ipc/validate'
 import { runSelfTest } from './selftest'
 
 const isDev = !app.isPackaged
@@ -87,25 +88,30 @@ function registerIpc() {
   ipcMain.handle('maintenance:summary', () => getSummary(db()))
   ipcMain.handle('maintenance:schedule', () => getSchedule(db()))
   ipcMain.handle('maintenance:assets', () => getAssets(db()))
-  ipcMain.handle('maintenance:history', (_e, limit?: number) => getHistory(db(), limit ?? 40))
-  ipcMain.handle('maintenance:complete', (_e, planId: number) => completePlan(db(), Number(planId), 'Operator'))
+  ipcMain.handle('maintenance:history', (_e, limit?: number) =>
+    getHistory(db(), limit === undefined ? 40 : intArg(limit, 'limit', { min: 1, max: 500 }))
+  )
+  ipcMain.handle('maintenance:complete', (_e, planId: number) =>
+    completePlan(db(), intArg(planId, 'planId', { min: 1 }), 'Operator')
+  )
   ipcMain.handle('maintenance:reset-demo', () => {
     resetDemoData(db())
     return { ok: true }
   })
 
   ipcMain.handle('assistant:search', (_e, query: string, assetTag?: string) => {
-    const q = String(query ?? '')
-    const guide = answerGuideQuery(db(), q, assetTag || undefined)
+    const q = queryArg(query)
+    const scope = optionalStringArg(assetTag, 'assetTag', 20)
+    const guide = answerGuideQuery(db(), q, scope)
     // A records question that the data engine can answer should not also dump loosely-matched
     // guide sections underneath the numbers — that reads as noise, not help.
-    if (looksLikeDataQuestion(q) && askDatabase(db(), q, assetTag || undefined).kind === 'data') {
+    if (looksLikeDataQuestion(q) && askDatabase(db(), q, scope).kind === 'data') {
       return { ...guide, matches: [] }
     }
     return guide
   })
   ipcMain.handle('assistant:ask', (_e, query: string, assetTag?: string) =>
-    askDatabase(db(), String(query ?? ''), assetTag || undefined)
+    askDatabase(db(), queryArg(query), optionalStringArg(assetTag, 'assetTag', 20))
   )
   ipcMain.handle('assistant:suggestions', () => GUIDE_SUGGESTIONS)
 

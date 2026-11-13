@@ -14,7 +14,18 @@ import type { Db } from './driver'
  */
 export const SCHEMA_VERSION = 3
 
+/**
+ * Migration strategy.
+ *
+ * `CREATE TABLE IF NOT EXISTS` keeps the schema floor idempotent for a fresh database, and
+ * `PRAGMA user_version` records how far an existing database has been brought forward, so additive
+ * column work runs once rather than being inferred from the table_info of every start. A future
+ * destructive change gets its own numbered step here instead of another inference.
+ */
 export function migrate(db: Db): void {
+  const row = db.prepare('PRAGMA user_version').get() as { user_version: number } | undefined
+  const current = row?.user_version ?? 0
+
   db.exec(`
     CREATE TABLE IF NOT EXISTS assets (
       id            INTEGER PRIMARY KEY,
@@ -86,13 +97,19 @@ export function migrate(db: Db): void {
     CREATE INDEX IF NOT EXISTS idx_sections_guide ON guide_sections(guide_id);
   `)
 
-  // Forward migration for databases created before usage-based triggers existed.
-  ensureColumn(db, 'assets', 'runtime_hours', 'runtime_hours REAL NOT NULL DEFAULT 0')
-  ensureColumn(db, 'assets', 'cycle_count', 'cycle_count INTEGER NOT NULL DEFAULT 0')
-  ensureColumn(db, 'pm_plans', 'trigger_type', "trigger_type TEXT NOT NULL DEFAULT 'calendar'")
-  ensureColumn(db, 'pm_plans', 'meter_unit', 'meter_unit TEXT')
-  ensureColumn(db, 'pm_plans', 'meter_interval', 'meter_interval REAL')
-  ensureColumn(db, 'pm_plans', 'meter_last', 'meter_last REAL')
+  // v1 → v2: usage-based triggers. Guarded by user_version so it runs once per database.
+  if (current < 2) {
+    ensureColumn(db, 'assets', 'runtime_hours', 'runtime_hours REAL NOT NULL DEFAULT 0')
+    ensureColumn(db, 'assets', 'cycle_count', 'cycle_count INTEGER NOT NULL DEFAULT 0')
+    ensureColumn(db, 'pm_plans', 'trigger_type', "trigger_type TEXT NOT NULL DEFAULT 'calendar'")
+    ensureColumn(db, 'pm_plans', 'meter_unit', 'meter_unit TEXT')
+    ensureColumn(db, 'pm_plans', 'meter_interval', 'meter_interval REAL')
+    ensureColumn(db, 'pm_plans', 'meter_last', 'meter_last REAL')
+  }
+
+  if (current < SCHEMA_VERSION) {
+    db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
+  }
 }
 
 function ensureColumn(db: Db, table: string, column: string, definition: string): void {

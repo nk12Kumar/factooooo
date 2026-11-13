@@ -20,27 +20,7 @@ function mulberry32(seed: number) {
   }
 }
 
-const pad = (n: number) => String(n).padStart(2, '0')
-
-export function todayIso(): string {
-  const d = new Date()
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-
-export function addDays(iso: string, days: number): string {
-  const [y, m, d] = iso.split('-').map(Number)
-  const dt = new Date(Date.UTC(y, m - 1, d))
-  dt.setUTCDate(dt.getUTCDate() + days)
-  return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`
-}
-
-export function daysBetween(fromIso: string, toIso: string): number {
-  const [y1, m1, d1] = fromIso.split('-').map(Number)
-  const [y2, m2, d2] = toIso.split('-').map(Number)
-  const a = Date.UTC(y1, m1 - 1, d1)
-  const b = Date.UTC(y2, m2 - 1, d2)
-  return Math.round((b - a) / 86400000)
-}
+import { addDays, todayIso } from '../lib/dates'
 
 interface AssetSeed {
   tag: string
