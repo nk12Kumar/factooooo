@@ -770,6 +770,72 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   })
   await shot('15-settings')
 
+  // 16. Roles: a technician gets a narrower app than a supervisor
+  const people = await js(`window.factooooo.tasks.technicians()`)
+  const supervisor = (people as { id: number; name: string; role: string }[]).find((p) => p.role === 'supervisor')!
+  const technician = (people as { id: number; name: string; role: string }[]).find((p) => p.role === 'technician')!
+
+  await js(`window.factooooo.settings.setUser(${supervisor.id})`)
+  await wait(700)
+  const supNav = await js(`({
+    reports: !!document.querySelector('[data-nav-reports]'),
+    settings: !!document.querySelector('[data-nav-settings]')
+  })`)
+  checks.push({
+    name: 'a supervisor sees reports and settings',
+    ok: supNav?.reports === true && supNav?.settings === true,
+    detail: `${supervisor.name}: reports ${supNav?.reports}, settings ${supNav?.settings}`
+  })
+
+  await js(`(() => {
+    const el = document.querySelector('[data-testid="user-switch"]')
+    if (!el) return false
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set
+    setter.call(el, '${technician.id}')
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+    return true
+  })()`)
+  await wait(1200)
+  const techNav = await js(`(async () => {
+    const who = (await window.factooooo.settings.get()).user?.name ?? ''
+    return {
+      reports: !!document.querySelector('[data-nav-reports]'),
+      settings: !!document.querySelector('[data-nav-settings]'),
+      tasks: !!document.querySelector('[data-nav-tasks]'),
+      who
+    }
+  })()`)
+  checks.push({
+    name: 'a technician does not see reports or settings',
+    ok: techNav?.reports === false && techNav?.settings === false && techNav?.tasks === true,
+    detail: `${techNav?.who}: reports ${techNav?.reports}, settings ${techNav?.settings}, tasks ${techNav?.tasks}`
+  })
+
+  await js(`document.querySelector('[data-nav-tasks]')?.click()`)
+  await wait(1000)
+  const techScope = await js(`(async () => {
+    const mine = await window.factooooo.tasks.list({ technicianId: ${technician.id} })
+    return {
+      rows: document.querySelectorAll('[data-testid="task-row"]').length,
+      expected: mine.length,
+      newButton: !!document.querySelector('[data-testid="task-new"]'),
+      deleteButton: !!document.querySelector('[data-testid="task-delete"]')
+    }
+  })()`)
+  checks.push({
+    name: 'a technician starts on their own tasks, without create or delete',
+    ok:
+      Number(techScope?.rows) === Number(techScope?.expected) &&
+      techScope?.newButton === false &&
+      techScope?.deleteButton === false,
+    detail: `${techScope?.rows} of ${techScope?.expected} own tasks, new ${techScope?.newButton}, delete ${techScope?.deleteButton}`
+  })
+
+  // put the supervisor back, so the app is left as a supervisor would have it
+  await js(`window.factooooo.settings.setUser(${supervisor.id})`)
+  await wait(500)
+  await shot('16-roles')
+
   // 9. Window control IPC round-trip
   const maxState = await js(`window.factooooo.win.isMaximized()`)
   checks.push({ name: 'window IPC round-trip', ok: typeof maxState === 'boolean', detail: `isMaximized=${maxState}` })

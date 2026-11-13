@@ -11,7 +11,7 @@ import { intArg, optionalNumberArg, optionalStringArg, queryArg, reasonArg, stri
 import { initLog, logEvent } from './lib/log'
 import { runSelfTest } from './selftest'
 import { runDogfood } from './dogfood'
-import { currentTechnician, getSettings, setTechnician } from './db/settings'
+import { currentTechnician, getSettings, setCurrentUser, setTechnician } from './db/settings'
 import { looksLikeOurDatabase, restoreBackup, saveBackup, suggestedBackupName } from './lib/backup'
 import { buildTodaySheet } from './reports/today-sheet'
 import { buildLabelSheet } from './reports/labels'
@@ -253,6 +253,7 @@ function registerIpc() {
   /* ------------------------------------------------------- settings, backup, printing */
 
   ipcMain.handle('settings:get', () => getSettings(db()))
+  ipcMain.handle('settings:set-user', (_e, id: number) => setCurrentUser(db(), intArg(id, 'id', { min: 1 })))
   ipcMain.handle('settings:set-technician', (_e, name: string) =>
     setTechnician(db(), stringArg(name, 'technician', 60))
   )

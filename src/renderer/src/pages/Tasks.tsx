@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Loader2, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
-import type { Category, Machine, TaskInput, TaskRow, Technician } from '@shared/types'
+import type { Category, CurrentUser, Machine, TaskInput, TaskRow, Technician } from '@shared/types'
 import { fmtDate } from '@/lib/format'
 
 /**
@@ -330,7 +330,8 @@ function TaskDialog({
   )
 }
 
-export default function Tasks() {
+export default function Tasks({ user }: { user?: CurrentUser | null }) {
+  const isTechnician = user?.role === 'technician'
   const [tasks, setTasks] = useState<TaskRow[]>([])
   const [machines, setMachines] = useState<Machine[]>([])
   const [technicians, setTechnicians] = useState<Technician[]>([])
@@ -363,6 +364,11 @@ export default function Tasks() {
       setLoading(false)
     }
   }, [status, technicianId, machineId, query])
+
+  // A technician starts on their own list; they can still clear the filter to see the plant.
+  useEffect(() => {
+    if (isTechnician && user) setTechnicianId(String(user.id))
+  }, [isTechnician, user])
 
   useEffect(() => {
     void window.factooooo.tasks.machines().then(setMachines)
@@ -407,6 +413,7 @@ export default function Tasks() {
             {counts.in_progress} in progress · {counts.overdue} overdue
           </p>
         </div>
+        {!isTechnician && (
         <button
           onClick={() => setEditing(emptyTask())}
           data-testid="task-new"
@@ -415,6 +422,7 @@ export default function Tasks() {
           <Plus size={14} />
           New task
         </button>
+        )}
       </header>
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -610,6 +618,7 @@ export default function Tasks() {
                     >
                       <Pencil size={11} />
                     </button>
+                    {!isTechnician && (
                     <button
                       onClick={() => setDeleting(task)}
                       data-testid="task-delete"
@@ -618,6 +627,7 @@ export default function Tasks() {
                     >
                       <Trash2 size={11} />
                     </button>
+                    )}
                   </td>
                 </tr>
               ))
