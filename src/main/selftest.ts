@@ -279,6 +279,51 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
   await wait(300)
 
+  // 10b. The event trail answers "why", which the completion history never could
+  await js(`document.querySelector('[data-testid="guide-open"]').click()`)
+  await wait(350)
+  const typeInto = (value: string) =>
+    js(`(() => {
+      const el = document.querySelector('[data-testid="guide-input"]')
+      if (!el) return false
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      setter.call(el, ${JSON.stringify(value)})
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+      return true
+    })()`)
+
+  await typeInto('why was the job deferred')
+  await wait(1900)
+  const trailText = await js(
+    `(document.querySelector('[data-testid="ask-answer"]')?.textContent ?? '').replace(/\\\\s+/g, ' ')`
+  )
+  checks.push({
+    name: 'event trail answers why a job was deferred',
+    ok: /deferral/i.test(trailText) && /reason/i.test(trailText),
+    detail: `answer "${String(trailText).slice(0, 66)}"`
+  })
+
+  // 10c. Typing a tag should navigate, not apologise
+  await typeInto('CNC-02')
+  await wait(1000)
+  const hitCount = await js(`document.querySelectorAll('[data-testid="lookup-hit"]').length`)
+  const hitText = await js(
+    `(document.querySelector('[data-testid="lookup-hit"]')?.textContent ?? '').replace(/\\\\s+/g, ' ')`
+  )
+  await js(`document.querySelector('[data-testid="lookup-hit"]')?.click()`)
+  await wait(800)
+  const paletteClosed = await js(`!document.querySelector('[data-testid="guide-palette"]')`)
+  const assetsTab = await js(
+    `[...document.querySelectorAll('button[role="tab"]')].find(b => b.textContent?.startsWith('Assets'))?.getAttribute('aria-selected')`
+  )
+  const rowMarked = await js(`!!document.querySelector('[data-asset-id].ring-1')`)
+  checks.push({
+    name: 'typing a machine tag navigates to that asset',
+    ok: hitCount > 0 && paletteClosed === true && assetsTab === 'true' && rowMarked === true,
+    detail: `${hitCount} hits ("${String(hitText).slice(0, 32)}"), assets tab=${assetsTab}, row marked=${rowMarked}`
+  })
+  await shot('07-lookup-navigation')
+
   // 7b. The Today worklist: the shift view, and the three ways a job can be resolved
   await js(
     `[...document.querySelectorAll('button[role="tab"]')].find(b => b.textContent?.startsWith('Today'))?.click()`

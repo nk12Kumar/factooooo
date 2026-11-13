@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { AssetRow } from '@shared/types'
 import { PRIORITY_COLOR, fmtDate, fmtNum } from '@/lib/format'
 
@@ -19,16 +19,24 @@ const STATE_TONE: Record<AssetRow['state'], string> = {
  */
 export default function AssetsTable({
   assets,
-  onRecordMeter
+  onRecordMeter,
+  focusId = null
 }: {
   assets: AssetRow[]
   onRecordMeter: (assetId: number, hours: number | null, cycles: number | null) => Promise<boolean>
+  focusId?: number | null
 }) {
   const [editing, setEditing] = useState<number | null>(null)
   const [hours, setHours] = useState('')
   const [cycles, setCycles] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  // Arriving from the palette should land with the asset in view.
+  useEffect(() => {
+    if (!focusId) return
+    document.querySelector(`[data-asset-id="${focusId}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [focusId])
 
   const start = (a: AssetRow) => {
     setEditing(a.id)
@@ -74,7 +82,10 @@ export default function AssetsTable({
                 <tr
                   key={a.id}
                   data-testid="asset-row"
-                  className="border-b border-line/50 last:border-b-0 hover:bg-white/[0.018]"
+                  data-asset-id={a.id}
+                  className={`border-b border-line/50 last:border-b-0 hover:bg-white/[0.018] ${
+                    focusId === a.id ? 'bg-teal/[0.06] ring-1 ring-inset ring-teal/40' : ''
+                  }`}
                 >
                   <td className="num px-4 py-2.5 text-[11.5px] font-semibold tracking-wide text-teal/90">{a.tag}</td>
                   <td className="px-4 py-2.5">

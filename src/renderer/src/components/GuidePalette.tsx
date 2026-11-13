@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BookOpen, CornerDownLeft, Database, Loader2, Search, X } from 'lucide-react'
-import type { AssetRow, AskAnswer, GuideAnswer } from '@shared/types'
+import { BookOpen, CornerDownLeft, Database, Loader2, Search, X, ArrowRight } from 'lucide-react'
+import type { AssetRow, AskAnswer, GuideAnswer, LookupHit } from '@shared/types'
 import { useUi } from '@/store/ui'
 
 /**
@@ -70,11 +70,13 @@ export default function GuidePalette() {
   const open = useUi((s) => s.paletteOpen)
   const scope = useUi((s) => s.paletteScope)
   const close = useUi((s) => s.closePalette)
+  const focusOn = useUi((s) => s.focusOn)
 
   const [query, setQuery] = useState('')
   const [assetTag, setAssetTag] = useState<string | null>(scope)
   const [answer, setAnswer] = useState<GuideAnswer | null>(null)
   const [data, setData] = useState<AskAnswer | null>(null)
+  const [hits, setHits] = useState<LookupHit[]>([])
   const [failure, setFailure] = useState<string | null>(null)
   const [suggestions, setSuggestions] = useState<string[]>([])
   const [assets, setAssets] = useState<AssetRow[]>([])
@@ -88,6 +90,7 @@ export default function GuidePalette() {
     setQuery('')
     setAnswer(null)
     setData(null)
+    setHits([])
     setFailure(null)
     setTimeout(() => inputRef.current?.focus(), 30)
   }, [open, scope])
@@ -98,24 +101,27 @@ export default function GuidePalette() {
     void window.factooooo.maintenance.assets().then(setAssets)
   }, [open])
 
-  // debounced search
+  // debounced search: navigation, records and guidance all answer the same keystrokes
   useEffect(() => {
     if (!open) return
-    if (query.trim().length < 3) {
+    if (query.trim().length < 2) {
       setAnswer(null)
       setData(null)
+      setHits([])
       setFailure(null)
       return
     }
     setLoading(true)
     const t = setTimeout(async () => {
       try {
-        // Both engines run on every question: records first, guidance second. A question about a
-        // symptom still gets the procedure, and a question about numbers still lists them.
-        const [guides, facts] = await Promise.all([
+        // All three run on every question: a name should take you somewhere, a number should be
+        // counted, and a symptom should return the procedure.
+        const [found, guides, facts] = await Promise.all([
+          window.factooooo.assistant.lookup(query.trim()),
           window.factooooo.assistant.search(query.trim(), assetTag ?? undefined),
           window.factooooo.assistant.ask(query.trim(), assetTag ?? undefined)
         ])
+        setHits(found)
         setAnswer(guides)
         setData(facts.kind === 'data' ? facts : null)
         setFailure(null)
@@ -123,6 +129,7 @@ export default function GuidePalette() {
         // Never leave a previous answer on screen as if it were the new one.
         setAnswer(null)
         setData(null)
+        setHits([])
         setFailure(err instanceof Error ? err.message : String(err))
       } finally {
         setLoading(false)
@@ -134,11 +141,17 @@ export default function GuidePalette() {
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (e.key === 'Escape') close()
+      // Enter opens the first thing the query names, so Ctrl+K → "CNC-02" → Enter is a jump.
+      if (e.key === 'Enter' && hits.length > 0) {
+        const first = hits[0]
+        focusOn(first.kind, first.id)
+        return
+      }
       if (e.key === 'Enter' && suggestions.length && query.length < 3) {
         setQuery(suggestions[0])
       }
     },
-    [close, query, suggestions]
+    [close, query, suggestions, hits, focusOn]
   )
 
   if (!open) return null
@@ -188,6 +201,30 @@ export default function GuidePalette() {
 
         {/* body */}
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+          {hits.length > 0 && (
+            <section data-testid="lookup-hits" className="mb-3">
+              <div className="eyebrow pb-1.5">Jump to</div>
+              <ul className="m-0 list-none space-y-0.5 p-0">
+                {hits.map((h) => (
+                  <li key={`${h.kind}-${h.id}`}>
+                    <button
+                      onClick={() => focusOn(h.kind, h.id)}
+                      data-testid="lookup-hit"
+                      className="flex w-full items-center gap-2.5 rounded border border-transparent px-2 py-1.5 text-left transition-colors hover:border-line hover:bg-white/[0.03]"
+                    >
+                      <span className="num shrink-0 rounded border border-line/70 px-1 text-[8.5px] uppercase tracking-wide text-ink-mute">
+                        {h.kind}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink">{h.label}</span>
+                      <span className="num shrink-0 text-[10px] text-ink-mute">{h.detail}</span>
+                      <ArrowRight size={11} className="shrink-0 text-ink-mute" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {data && <DataCard data={data} />}
 
           {failure && (

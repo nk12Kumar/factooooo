@@ -3,6 +3,7 @@ import { AlertTriangle, CalendarClock, CheckCircle2, ClipboardList, Loader2, Rot
 import type { AskAnswer } from '@shared/types'
 import { fmtDate } from '@/lib/format'
 import { useMaintenance } from '@/hooks/useMaintenance'
+import { useUi } from '@/store/ui'
 import Kpi from '@/components/maintenance/Kpi'
 import TodayList from '@/components/maintenance/TodayList'
 import ScheduleList from '@/components/maintenance/ScheduleList'
@@ -48,6 +49,23 @@ export default function Maintenance() {
   const [filter, setFilter] = useState<Filter>('all')
   const [toast, setToast] = useState<string | null>(null)
   const [systemInfo, setSystemInfo] = useState('')
+
+  // A result chosen in the palette becomes a place: switch to the right tab, mark the row, and let
+  // the palette close behind it.
+  const focus = useUi((s) => s.focus)
+  const clearFocus = useUi((s) => s.clearFocus)
+  const [highlight, setHighlight] = useState<{ kind: 'asset' | 'plan'; id: number } | null>(null)
+
+  useEffect(() => {
+    if (!focus) return
+    setHighlight({ kind: focus.kind, id: focus.id })
+    setTab(focus.kind === 'asset' ? 'assets' : 'today')
+    const t = setTimeout(() => {
+      setHighlight(null)
+      clearFocus()
+    }, 4000)
+    return () => clearTimeout(t)
+  }, [focus, clearFocus])
 
   useEffect(() => {
     void window.factooooo.system.info().then((i) => {
@@ -233,10 +251,17 @@ export default function Maintenance() {
               onComplete={onComplete}
               onDefer={onDefer}
               onSkip={onSkip}
+              highlightPlan={highlight?.kind === 'plan' ? highlight.id : null}
             />
           )}
           {tab === 'schedule' && <ScheduleList rows={filtered} busyPlan={busyPlan} onComplete={onComplete} />}
-          {tab === 'assets' && <AssetsTable assets={assets} onRecordMeter={onMeter} />}
+          {tab === 'assets' && (
+            <AssetsTable
+              assets={assets}
+              onRecordMeter={onMeter}
+              focusId={highlight?.kind === 'asset' ? highlight.id : null}
+            />
+          )}
           {tab === 'history' && <HistoryTable history={history} />}
         </div>
       )}

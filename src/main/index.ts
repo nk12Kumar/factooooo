@@ -6,7 +6,7 @@ import { getDb } from './db/database'
 import { getSummary, getSchedule, getAssets, getHistory, completePlan, getToday, deferPlan, skipPlan, recordMeterReading } from './db/maintenance'
 import { resetDemoData } from './db/seed'
 import { answerGuideQuery, GUIDE_SUGGESTIONS } from './db/guides'
-import { askDatabase, looksLikeDataQuestion } from './db/ask'
+import { askDatabase, looksLikeDataQuestion, lookupEntities } from './db/ask'
 import { intArg, optionalNumberArg, optionalStringArg, queryArg, reasonArg, stringArg } from './ipc/validate'
 import { initLog, logEvent } from './lib/log'
 import { runSelfTest } from './selftest'
@@ -161,6 +161,7 @@ function registerIpc() {
     askDatabase(db(), queryArg(query), optionalStringArg(assetTag, 'assetTag', 20))
   )
   ipcMain.handle('assistant:suggestions', () => GUIDE_SUGGESTIONS)
+  ipcMain.handle('assistant:lookup', (_e, query: string) => lookupEntities(db(), stringArg(query, 'query', 120)))
 
   ipcMain.handle('system:info', () => systemInfo())
   ipcMain.handle('system:first-paint', () => {

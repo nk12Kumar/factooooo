@@ -1,4 +1,5 @@
 import type { Db } from './driver'
+import { DEFER_REASONS, SKIP_REASONS } from '../../shared/reasons'
 
 /**
  * Deterministic demonstration dataset for planned maintenance.
@@ -117,7 +118,9 @@ export function seedDemoData(db: Db): void {
 
   db.exec('BEGIN')
   try {
-    db.exec('DELETE FROM maintenance_history; DELETE FROM pm_plans; DELETE FROM assets;')
+    db.exec(
+      'DELETE FROM maintenance_events; DELETE FROM meter_readings; DELETE FROM maintenance_history; DELETE FROM pm_plans; DELETE FROM assets;'
+    )
 
     const insertAsset = db.prepare(
       'INSERT INTO assets (tag, name, line, criticality, commissioned, runtime_hours, cycle_count, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
@@ -138,6 +141,11 @@ export function seedDemoData(db: Db): void {
       `INSERT INTO maintenance_history
          (plan_id, asset_id, completed_at, due_at, completed_by, hours, on_time, notes, source)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+
+    const insertEvent = db.prepare(
+      `INSERT INTO maintenance_events (plan_id, asset_id, kind, at, by_user, reason, detail, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'sim')`
     )
 
     for (const p of PLANS) {
@@ -174,7 +182,37 @@ export function seedDemoData(db: Db): void {
         const slip = rnd() < 0.12 ? 1 + Math.floor(rnd() * 4) : 0
         const completedAt = addDays(dueAt, slip)
         const hours = Math.round(p.hours * (0.8 + rnd() * 0.5) * 10) / 10
-        insertHistory.run(planId, assetId, completedAt, dueAt, TECHS[Math.floor(rnd() * TECHS.length)], hours, slip === 0 ? 1 : 0, null, 'sim')
+        const tech = TECHS[Math.floor(rnd() * TECHS.length)]
+        insertHistory.run(planId, assetId, completedAt, dueAt, tech, hours, slip === 0 ? 1 : 0, null, 'sim')
+        insertEvent.run(planId, assetId, 'complete', completedAt, tech, null, slip === 0 ? 'on time' : 'late')
+      }
+
+      // A few planning decisions from the last quarter. A deferral trail with nothing in it would make
+      // "why was this deferred?" look broken on the demo plant, so the demo plant has real answers.
+      if (!p.meter && rnd() < 0.3) {
+        const at = addDays(today, -Math.floor(rnd() * 80) - 5)
+        const reason = DEFER_REASONS[Math.floor(rnd() * DEFER_REASONS.length)]
+        const movedTo = addDays(at, 7 + Math.floor(rnd() * 14))
+        insertEvent.run(
+          planId,
+          assetId,
+          'defer',
+          at,
+          TECHS[Math.floor(rnd() * TECHS.length)],
+          reason,
+          `${addDays(movedTo, -7)} → ${movedTo}`
+        )
+      }
+      if (rnd() < 0.1) {
+        insertEvent.run(
+          planId,
+          assetId,
+          'skip',
+          addDays(today, -Math.floor(rnd() * 60) - 2),
+          TECHS[Math.floor(rnd() * TECHS.length)],
+          SKIP_REASONS[Math.floor(rnd() * SKIP_REASONS.length)],
+          nextDue
+        )
       }
     }
 
@@ -186,6 +224,8 @@ export function seedDemoData(db: Db): void {
 }
 
 export function resetDemoData(db: Db): void {
-  db.exec('DELETE FROM maintenance_history; DELETE FROM pm_plans; DELETE FROM assets;')
+  db.exec(
+    'DELETE FROM maintenance_events; DELETE FROM meter_readings; DELETE FROM maintenance_history; DELETE FROM pm_plans; DELETE FROM assets;'
+  )
   seedDemoData(db)
 }
