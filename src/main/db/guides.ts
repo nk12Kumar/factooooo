@@ -183,10 +183,10 @@ export function answerGuideQuery(db: Db, query: string, assetTag?: string): Guid
 
 /** Example questions offered when the panel first opens, so the feature is discoverable. */
 export const GUIDE_SUGGESTIONS = [
-  'How do I check spindle runout?',
+  'Which jobs are overdue?',
+  'History for CNC-01 last month',
+  'How many jobs did we complete this week?',
+  'What is our on-time compliance?',
   'Hydraulic oil is leaking, what do I check?',
-  'How often should ram guides be greased?',
-  'What is the coolant concentration?',
-  'Belt keeps drifting off the conveyor',
-  'What do I isolate before maintenance?'
+  'How do I check spindle runout?'
 ]

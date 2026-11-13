@@ -192,6 +192,69 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   const closed = await js(`!document.querySelector('[data-testid="guide-palette"]')`)
   checks.push({ name: 'Escape closes the guide panel', ok: closed === true, detail: `closed=${closed}` })
 
+  // 8b. Data questions: the assistant must answer from records and agree with the screen
+  await js(`[...document.querySelectorAll('button')].find(b => b.textContent?.startsWith('Schedule'))?.click()`)
+  await wait(300)
+  const scheduleOverdue = await js(`document.querySelectorAll('[data-state="overdue"]').length`)
+
+  await js(`document.querySelector('[data-testid="guide-open"]').click()`)
+  await wait(250)
+  await js(`(() => {
+    const el = document.querySelector('[data-testid="guide-input"]')
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+    setter.call(el, 'which jobs are overdue')
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    return true
+  })()`)
+  await wait(800)
+  const askShown = await js(`!!document.querySelector('[data-testid="ask-answer"]')`)
+  const askRows = await js(`document.querySelectorAll('[data-testid="ask-answer"] tbody tr').length`)
+  const askText = await js(
+    `(document.querySelector('[data-testid="ask-answer"]')?.textContent ?? '').replace(/\\s+/g, ' ')`
+  )
+  checks.push({
+    name: 'data question answered from records',
+    ok: askShown === true && /overdue/i.test(askText),
+    detail: `"${askText.slice(0, 52)}"`
+  })
+  checks.push({
+    name: 'assistant agrees with the schedule',
+    ok: askRows === scheduleOverdue && scheduleOverdue > 0,
+    detail: `assistant rows ${askRows} vs schedule overdue rows ${scheduleOverdue}`
+  })
+  checks.push({
+    name: 'data answer shows its filter and query',
+    ok: /Filter:/.test(askText) && /query|SELECT|schedule\(\)/i.test(askText),
+    detail: askText.includes('Filter:') ? 'filter + query disclosed' : 'filter MISSING'
+  })
+  await shot('06-ask-database')
+
+  // 8c. Machine-scoped history — fresh session so a stale answer cannot mask the result
+  await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+  await wait(300)
+  await js(`document.querySelector('[data-testid="guide-open"]').click()`)
+  await wait(250)
+  await js(`(() => {
+    const el = document.querySelector('[data-testid="guide-input"]')
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+    setter.call(el, 'history for CNC-01 last month')
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    return true
+  })()`)
+  await wait(900)
+  const historyText = await js(
+    `(document.querySelector('[data-testid="ask-answer"]')?.textContent ?? document.querySelector('[data-testid="ask-error"]')?.textContent ?? '').replace(/\\s+/g, ' ')`
+  )
+  checks.push({
+    name: 'history question scopes to the machine',
+    ok: /CNC-01/.test(historyText) && /last month|completion/i.test(historyText),
+    detail: `"${historyText.slice(0, 60)}"`
+  })
+  await shot('07-ask-history')
+
+  await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+  await wait(300)
+
   // 9. Window control IPC round-trip
   const maxState = await js(`window.factooooo.win.isMaximized()`)
   checks.push({ name: 'window IPC round-trip', ok: typeof maxState === 'boolean', detail: `isMaximized=${maxState}` })
