@@ -81,7 +81,8 @@ export function consumeParts(
   historyId: number | null,
   uses: Consumption[],
   at: string,
-  byUser: string
+  byUser: string,
+  taskId: number | null = null
 ): { ok: boolean; error?: string; warnings: string[] } {
   const warnings: string[] = []
 
@@ -107,8 +108,8 @@ export function consumeParts(
     for (const use of uses) {
       db.prepare('UPDATE parts SET on_hand = on_hand - ? WHERE id = ?').run(use.qty, use.partId)
       db.prepare(
-        'INSERT INTO part_usage (part_id, history_id, asset_id, qty, at, by_user) VALUES (?, ?, ?, ?, ?, ?)'
-      ).run(use.partId, historyId, assetId, use.qty, at, byUser)
+        'INSERT INTO part_usage (part_id, history_id, asset_id, qty, at, by_user, task_id) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).run(use.partId, historyId, assetId, use.qty, at, byUser, taskId)
 
       const after = db.prepare('SELECT code, on_hand, min_qty FROM parts WHERE id = ?').get(use.partId) as {
         code: string

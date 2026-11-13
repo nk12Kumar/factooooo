@@ -12,7 +12,7 @@ import type { Db } from './driver'
  * Assets therefore carry runtime hours and a cycle count, which meter-triggered plans measure
  * against. Both are columns on the row, so a usage-based due state is never guessed by the UI.
  */
-export const SCHEMA_VERSION = 7
+export const SCHEMA_VERSION = 8
 
 /**
  * Migration strategy.
@@ -220,6 +220,16 @@ export function migrate(db: Db): void {
       source         TEXT NOT NULL DEFAULT 'sim'
     );
 
+    -- Parts a task is expected to consume, and the photo that proves the work was done.
+    CREATE TABLE IF NOT EXISTS task_parts (
+      id      INTEGER PRIMARY KEY,
+      task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+      part_id INTEGER NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+      qty     REAL NOT NULL DEFAULT 1,
+      UNIQUE(task_id, part_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_task_parts ON task_parts(task_id);
     CREATE INDEX IF NOT EXISTS idx_tasks_machine  ON tasks(machine_id);
     CREATE INDEX IF NOT EXISTS idx_tasks_tech     ON tasks(technician_id);
     CREATE INDEX IF NOT EXISTS idx_tasks_planned  ON tasks(planned_end);
@@ -240,6 +250,13 @@ export function migrate(db: Db): void {
   if (current < 6) {
     ensureColumn(db, 'maintenance_history', 'photo_path', 'photo_path TEXT')
     ensureColumn(db, 'maintenance_history', 'note', 'note TEXT')
+  }
+
+  // v7 → v8: evidence and spares belong to a work order now, not only to the old schedule.
+  if (current < 8) {
+    ensureColumn(db, 'tasks', 'photo_path', 'photo_path TEXT')
+    // part_usage was written for the old history rows; a task id lets the same table serve both.
+    ensureColumn(db, 'part_usage', 'task_id', 'task_id INTEGER')
   }
 
   if (current < SCHEMA_VERSION) {

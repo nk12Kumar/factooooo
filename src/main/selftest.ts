@@ -770,6 +770,39 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   })
   await shot('15-settings')
 
+  // 15b. Spare parts on a work order, chosen in the form
+  await js(`document.querySelector('[data-nav-tasks]')?.click()`)
+  await wait(900)
+  await js(`document.querySelector('[data-testid="task-edit"]')?.click()`)
+  await wait(700)
+  const partsUi = await js(`({
+    dialog: !!document.querySelector('[data-testid="task-dialog"]'),
+    fields: document.querySelectorAll('[data-testid^="task-part-"]').length
+  })`)
+  const setPart = await js(`(() => {
+    const el = document.querySelector('[data-testid="task-part-FILT-100"]')
+    if (!el) return false
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+    setter.call(el, '1')
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+    return true
+  })()`)
+  const stockBefore = await js(`(async () => (await window.factooooo.parts.list()).find(p => p.code === 'FILT-100')?.onHand ?? -1)()`)
+  await js(`document.querySelector('[data-testid="task-save"]')?.click()`)
+  await wait(1200)
+  const savedParts = await js(`(async () => {
+    const tasks = await window.factooooo.tasks.list({})
+    const withParts = tasks.find(t => t.parts.some(p => p.code === 'FILT-100'))
+    return { count: withParts?.parts.length ?? 0, code: withParts?.parts[0]?.code ?? null }
+  })()`)
+  checks.push({
+    name: 'spare parts can be attached to a task in the form',
+    ok: partsUi?.dialog === true && Number(partsUi?.fields) >= 8 && setPart === true && savedParts?.code === 'FILT-100',
+    detail: `${partsUi?.fields} part fields, saved "${savedParts?.code}" (stock ${stockBefore})`
+  })
+  await shot('15b-task-parts')
+
   // 16. Roles: a technician gets a narrower app than a supervisor
   const people = await js(`window.factooooo.tasks.technicians()`)
   const supervisor = (people as { id: number; name: string; role: string }[]).find((p) => p.role === 'supervisor')!

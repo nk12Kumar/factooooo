@@ -8,6 +8,7 @@ import type {
   Technician
 } from '../../shared/types'
 import { todayIso } from '../lib/dates'
+import { consumeParts } from './parts'
 
 /**
  * Work orders: the task model the application is built around.
@@ -54,6 +55,7 @@ interface TaskDbRow {
   remarks: string | null
   delay_reason: string | null
   updated_at: string
+  photo_path: string | null
 }
 
 /** Overdue means the planned finish has passed and the job is not completed. */
@@ -84,7 +86,9 @@ function toTask(r: TaskDbRow, today = todayIso()): TaskRow {
     progress: r.progress,
     remarks: r.remarks,
     delayReason: r.delay_reason,
-    updatedAt: r.updated_at
+    updatedAt: r.updated_at,
+    photoPath: r.photo_path,
+    parts: []
   }
   return { ...row, overdue: isOverdue(row, today) }
 }
@@ -94,7 +98,7 @@ const SELECT_BASE = `
          t.category_id, c.name AS category_name, c.colour AS category_colour,
          t.technician_id, tech.name AS technician_name,
          t.title, t.description, t.planned_start, t.planned_end, t.actual_start, t.actual_end,
-         t.priority, t.status, t.progress, t.remarks, t.delay_reason, t.updated_at
+         t.priority, t.status, t.progress, t.remarks, t.delay_reason, t.updated_at, t.photo_path
   FROM tasks t
   JOIN machines m ON m.id = t.machine_id
   LEFT JOIN categories c ON c.id = t.category_id
@@ -169,12 +173,58 @@ export function listTasks(db: Db, filter: TaskFilter = {}): TaskRow[] {
     ORDER BY CASE t.status WHEN 'delayed' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'not_started' THEN 2 ELSE 3 END,
              t.planned_end ASC, t.id ASC`
 
-  return (db.prepare(sql).all(...params) as TaskDbRow[]).map((r) => toTask(r))
+  const rows = (db.prepare(sql).all(...params) as TaskDbRow[]).map((r) => toTask(r))
+  return withParts(db, rows)
+}
+
+/** One query for every task's parts, then grouped in memory — avoids a query per row. */
+export function withParts(db: Db, tasks: TaskRow[]): TaskRow[] {
+  if (tasks.length === 0) return tasks
+  const ids = tasks.map((t) => t.id)
+  const placeholders = ids.map(() => '?').join(',')
+  const rows = db
+    .prepare(
+      `SELECT tp.task_id, tp.part_id, tp.qty, p.code, p.name, p.unit, p.on_hand
+       FROM task_parts tp JOIN parts p ON p.id = tp.part_id
+       WHERE tp.task_id IN (${placeholders})
+       ORDER BY p.code`
+    )
+    .all(...ids) as {
+    task_id: number
+    part_id: number
+    qty: number
+    code: string
+    name: string
+    unit: string
+    on_hand: number
+  }[]
+
+  const byTask = new Map<number, TaskRow['parts']>()
+  for (const r of rows) {
+    const list = byTask.get(r.task_id) ?? []
+    list.push({
+      partId: r.part_id,
+      code: r.code,
+      name: r.name,
+      unit: r.unit,
+      qty: r.qty,
+      onHand: r.on_hand,
+      enough: r.on_hand >= r.qty
+    })
+    byTask.set(r.task_id, list)
+  }
+  return tasks.map((t) => ({ ...t, parts: byTask.get(t.id) ?? [] }))
+}
+
+export function partsForTask(db: Db, taskId: number): TaskRow['parts'] {
+  const task = getTask(db, taskId)
+  return task ? withParts(db, [task])[0].parts : []
 }
 
 export function getTask(db: Db, id: number): TaskRow | null {
   const row = db.prepare(`${SELECT_BASE} WHERE t.id = ?`).get(id) as TaskDbRow | undefined
-  return row ? toTask(row) : null
+  if (!row) return null
+  return withParts(db, [toTask(row)])[0]
 }
 
 /**
@@ -224,6 +274,8 @@ export interface SaveResult {
   ok: boolean
   task?: TaskRow
   error?: string
+  /** things worth saying after a successful save, e.g. a part that could not be taken */
+  warnings?: string[]
 }
 
 /**
@@ -275,16 +327,54 @@ export function saveTask(db: Db, input: TaskInput): SaveResult {
     (input.delayReason ?? '').trim() || null
   ]
 
+  const warnings: string[] = []
+
+  const writeParts = (taskId: number) => {
+    if (!input.parts) return
+    db.prepare('DELETE FROM task_parts WHERE task_id = ?').run(taskId)
+    for (const part of input.parts) {
+      if (!Number.isFinite(part.qty) || part.qty <= 0) continue
+      db.prepare('INSERT INTO task_parts (task_id, part_id, qty) VALUES (?, ?, ?)').run(taskId, part.partId, part.qty)
+    }
+  }
+
+  /**
+   * Parts come off the shelf when the job is marked completed, and only once. Marking it completed
+   * again later must not take a second set — that is how a store count quietly becomes fiction.
+   */
+  const consumeOnCompletion = (taskId: number, previousStatus: string | null) => {
+    if (status !== 'completed' || previousStatus === 'completed') return
+    const needed = partsForTask(db, taskId)
+    if (needed.length === 0) return
+    const taken = consumeParts(
+      db,
+      input.machineId,
+      null,
+      needed.map((p) => ({ partId: p.partId, qty: p.qty })),
+      now.slice(0, 10),
+      'task',
+      taskId
+    )
+    if (!taken.ok) {
+      warnings.push(`Task completed, but parts were not deducted: ${taken.error}`)
+    }
+    warnings.push(...taken.warnings)
+  }
+
   if (input.id) {
-    const exists = db.prepare('SELECT id FROM tasks WHERE id = ?').get(input.id)
-    if (!exists) return { ok: false, error: 'That task no longer exists.' }
+    const existing = db.prepare('SELECT id, status, machine_id FROM tasks WHERE id = ?').get(input.id) as
+      | { id: number; status: string; machine_id: number }
+      | undefined
+    if (!existing) return { ok: false, error: 'That task no longer exists.' }
     db.prepare(
       `UPDATE tasks SET machine_id = ?, category_id = ?, technician_id = ?, title = ?, description = ?,
         planned_start = ?, planned_end = ?, actual_start = ?, actual_end = ?, priority = ?, status = ?,
         progress = ?, remarks = ?, delay_reason = ?, updated_at = ?
        WHERE id = ?`
     ).run(...fields, now, input.id)
-    return { ok: true, task: getTask(db, input.id) ?? undefined }
+    writeParts(input.id)
+    consumeOnCompletion(input.id, existing.status)
+    return { ok: true, task: getTask(db, input.id) ?? undefined, warnings }
   }
 
   const res = db
@@ -296,7 +386,12 @@ export function saveTask(db: Db, input: TaskInput): SaveResult {
     )
     .run(...fields, now, now)
 
-  return { ok: true, task: getTask(db, Number(res.lastInsertRowid)) ?? undefined }
+  const taskId = Number(res.lastInsertRowid)
+  writeParts(taskId)
+  // A task created already completed is unusual but legal; its parts still come off the shelf.
+  consumeOnCompletion(taskId, null)
+
+  return { ok: true, task: getTask(db, taskId) ?? undefined, warnings }
 }
 
 export function deleteTask(db: Db, id: number): { ok: boolean; error?: string } {
