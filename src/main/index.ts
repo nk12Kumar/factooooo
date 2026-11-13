@@ -368,6 +368,12 @@ function registerIpc() {
       progress: Number(raw.progress ?? 0),
       remarks: optionalStringArg(raw.remarks, 'remarks', 1000),
       delayReason: optionalStringArg(raw.delayReason, 'delayReason', 500),
+      photoPath: (() => {
+        if (!raw.photoPath) return null
+        const candidate = stringArg(raw.photoPath, 'photoPath', 500)
+        if (!isOwnPhoto(dataDir(), candidate)) throw new Error('That photo is not one the app stored.')
+        return candidate
+      })(),
       parts: Array.isArray(raw.parts)
         ? (raw.parts as { partId: unknown; qty: unknown }[])
             .map((p) => ({ partId: intArg(p.partId, 'partId', { min: 1 }), qty: Number(p.qty) }))

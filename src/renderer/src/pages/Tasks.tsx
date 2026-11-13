@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Loader2, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Camera, Loader2, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
 import type { Category, CurrentUser, Machine, PartRow, TaskInput, TaskRow, Technician } from '@shared/types'
 import { fmtDate } from '@/lib/format'
 
@@ -330,6 +330,38 @@ function TaskDialog({
           </div>
 
           <div className="col-span-2">
+            <Field label="Photo" hint="Proof of work, kept inside the app's data folder">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const picked = await window.factooooo.photos.pick()
+                    if (picked.ok && picked.path) set('photoPath', picked.path)
+                    else if (!picked.cancelled && picked.error) setError(picked.error)
+                  }}
+                  data-testid="task-photo"
+                  className="flex items-center gap-1.5 rounded-md border border-slate-300 px-2.5 py-1.5 text-[12px] text-slate-700 hover:bg-slate-50"
+                >
+                  <Camera size={12} />
+                  {form.photoPath ? 'Replace photo' : 'Attach photo'}
+                </button>
+                {form.photoPath && (
+                  <>
+                    <span className="text-[11.5px] text-emerald-700">Photo attached</span>
+                    <button
+                      type="button"
+                      onClick={() => set('photoPath', null)}
+                      className="text-[11.5px] text-slate-500 underline hover:text-slate-800"
+                    >
+                      remove
+                    </button>
+                  </>
+                )}
+              </div>
+            </Field>
+          </div>
+
+          <div className="col-span-2">
             <Field label="Remarks">
               <input
                 value={form.remarks ?? ''}
@@ -583,6 +615,16 @@ export default function Tasks({ user }: { user?: CurrentUser | null }) {
                           {task.categoryName}
                         </span>
                       )}
+                      {task.photoPath && (
+                        <button
+                          onClick={() => void window.factooooo.photos.open(task.photoPath!)}
+                          data-testid="task-photo-open"
+                          title="Open the photo attached to this task"
+                          className="rounded border border-slate-200 p-[2px] text-slate-500 hover:text-slate-800"
+                        >
+                          <Camera size={10} />
+                        </button>
+                      )}
                       {task.parts.length > 0 && (
                         <span className="num rounded bg-slate-100 px-1 text-[9.5px] text-slate-600">
                           {task.parts.length} part{task.parts.length === 1 ? '' : 's'}
@@ -651,7 +693,9 @@ export default function Tasks({ user }: { user?: CurrentUser | null }) {
                           status: task.status,
                           progress: task.progress,
                           remarks: task.remarks,
-                          delayReason: task.delayReason
+                          delayReason: task.delayReason,
+                          photoPath: task.photoPath,
+                          parts: task.parts.map((p) => ({ partId: p.partId, qty: p.qty }))
                         })
                       }
                       data-testid="task-edit"

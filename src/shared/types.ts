@@ -294,6 +294,8 @@ export interface TaskInput {
   remarks?: string | null
   delayReason?: string | null
   parts?: { partId: number; qty: number }[]
+  /** a photo the app stored, as returned by photos.pick */
+  photoPath?: string | null
 }
 
 export interface MachineLine {
