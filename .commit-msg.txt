@@ -1,0 +1,34 @@
+feat(store, evidence): spare parts, photos, notes, labels, wider search — 0.10.0
+
+Three things that decide whether a planned job actually happens, plus a wider
+search to reach them.
+
+**Spare parts.** A small store: code, name, quantity, reorder point, location.
+Parts are tied to the plans that consume them, so the worklist shows what a job
+needs and whether it is on the shelf. Completing a job deducts stock; a deduction
+that would go negative is refused rather than recorded as fiction, and a part that
+drops to its reorder point raises a warning and a badge on the Parts tab.
+
+**Evidence, added after the fact.** Completion stays one click; a panel then offers
+a note, a photo and the parts used. Documentation must not stand between a
+technician and closing a job. Photos are copied into the data folder — a record
+pointing at a file on a USB stick is worse than no photo — size- and type-checked,
+and only files the app itself stored can be opened from the history.
+
+**Labels and the shift sheet.** Printable machine labels (tag, name, line) to stick
+on the equipment. QR is deliberately not here: without something on the phone to
+open a code, a QR label is a picture of a tag, and pretending otherwise would be
+decoration rather than a feature.
+
+**Search widened.** A stock intent — "do we have the filter", "what is low stock",
+"stock of BELT-A42" — answered from the store, plus line and criticality filters
+that work inside the list answers such as "overdue on line B" and "critical jobs".
+The stock intent needs an explicit stock word, so "how do I replace the filter"
+still returns the procedure.
+
+Also in this version: the technician's name signs every record; backup and restore
+with a dated copy kept behind; a printable one-page shift sheet; and an alertdialog
+before the demo reset, which previously erased history on a single click.
+
+103 unit tests (up from 88), 38/38 UI checks in a real window (up from 36), and the
+exploratory pass re-run clean.

@@ -386,13 +386,46 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   const tools = await js(`({
     sheet: !!document.querySelector('[data-testid="print-sheet"]'),
     backup: !!document.querySelector('[data-testid="backup-save"]'),
-    restore: !!document.querySelector('[data-testid="backup-restore"]')
+    restore: !!document.querySelector('[data-testid="backup-restore"]'),
+    labels: !!document.querySelector('[data-testid="print-labels"]')
   })`)
   checks.push({
-    name: 'backup, restore and the shift sheet are reachable',
-    ok: tools?.sheet === true && tools?.backup === true && tools?.restore === true,
-    detail: `sheet ${tools?.sheet}, backup ${tools?.backup}, restore ${tools?.restore}`
+    name: 'backup, restore, the shift sheet and labels are reachable',
+    ok:
+      tools?.sheet === true &&
+      tools?.backup === true &&
+      tools?.restore === true &&
+      tools?.labels === true,
+    detail: `sheet ${tools?.sheet}, backup ${tools?.backup}, restore ${tools?.restore}, labels ${tools?.labels}`
   })
+
+  // 10g. Spare parts: the store list, the low-stock warning, and a note attached after a completion
+  await js(
+    `[...document.querySelectorAll('button[role="tab"]')].find(b => b.textContent?.startsWith('Parts'))?.click()`
+  )
+  await wait(600)
+  const partRows = await js(`document.querySelectorAll('[data-testid="part-row"]').length`)
+  const lowBanner = await js(`document.querySelector('[data-testid="low-stock-banner"]')?.textContent ?? ''`)
+  checks.push({
+    name: 'the store lists parts and warns about low stock',
+    ok: partRows >= 8 && /reorder point/i.test(String(lowBanner)),
+    detail: `${partRows} parts, banner "${String(lowBanner).replace(/\s+/g, ' ').slice(0, 48)}"`
+  })
+
+  const annotated = await js(`(async () => {
+    const plan = (await window.factooooo.maintenance.schedule()).find(p => p.state === 'scheduled')
+    if (!plan) return { ok: false }
+    const done = await window.factooooo.maintenance.complete(plan.planId)
+    const res = await window.factooooo.maintenance.annotate(done.historyId, { note: 'QA note attached' })
+    const history = await window.factooooo.maintenance.history(5)
+    return { ok: res.ok, note: history[0]?.note ?? null }
+  })()`)
+  checks.push({
+    name: 'a note can be attached to a completion after the fact',
+    ok: annotated?.ok === true && annotated?.note === 'QA note attached',
+    detail: `saved note "${annotated?.note}"`
+  })
+  await shot('10-parts-and-evidence')
   await shot('09-tools-and-signature')
 
   // 7b. The Today worklist: the shift view, and the three ways a job can be resolved

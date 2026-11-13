@@ -13,7 +13,7 @@ import {
   Upload,
   Wrench
 } from 'lucide-react'
-import type { AskAnswer } from '@shared/types'
+import type { AskAnswer, PartRow } from '@shared/types'
 import { fmtDate } from '@/lib/format'
 import { useMaintenance } from '@/hooks/useMaintenance'
 import { useUi } from '@/store/ui'
@@ -22,15 +22,17 @@ import TodayList from '@/components/maintenance/TodayList'
 import ScheduleList from '@/components/maintenance/ScheduleList'
 import AssetsTable from '@/components/maintenance/AssetsTable'
 import HistoryTable from '@/components/maintenance/HistoryTable'
+import PartsTable from '@/components/maintenance/PartsTable'
 
-type Tab = 'today' | 'schedule' | 'assets' | 'history'
+type Tab = 'today' | 'schedule' | 'assets' | 'history' | 'parts'
 type Filter = 'all' | 'overdue' | 'week' | 'month'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'today', label: 'Today' },
   { id: 'schedule', label: 'Schedule' },
   { id: 'assets', label: 'Assets' },
-  { id: 'history', label: 'History' }
+  { id: 'history', label: 'History' },
+  { id: 'parts', label: 'Parts' }
 ]
 
 const FILTERS: { id: Filter; label: string }[] = [
@@ -56,13 +58,16 @@ export default function Maintenance() {
     defer,
     skip,
     recordMeter,
-    reset
+    reset,
+    reload
   } = useMaintenance()
   const [tab, setTab] = useState<Tab>('today')
   const [filter, setFilter] = useState<Filter>('all')
   const [toast, setToast] = useState<string | null>(null)
   const [systemInfo, setSystemInfo] = useState('')
   const [confirmMode, setConfirmMode] = useState<null | 'reset' | 'restore'>(null)
+  const [parts, setParts] = useState<PartRow[]>([])
+  const [lowParts, setLowParts] = useState(0)
   const [technician, setTechnician] = useState('Operator')
   const [editingTech, setEditingTech] = useState(false)
   const [techDraft, setTechDraft] = useState('')
@@ -72,6 +77,14 @@ export default function Maintenance() {
   useEffect(() => {
     void window.factooooo.settings.get().then((s) => setTechnician(s.technician))
   }, [])
+
+  const loadParts = () => {
+    void window.factooooo.parts.list().then((list) => {
+      setParts(list)
+      setLowParts(list.filter((p) => p.low).length)
+    })
+  }
+  useEffect(loadParts, [])
 
   const saveTechnician = async () => {
     const next = await window.factooooo.settings.setTechnician(techDraft)
@@ -92,6 +105,14 @@ export default function Maintenance() {
     setConfirmMode(null)
     const res = await window.factooooo.data.restore()
     if (!res.ok && !res.cancelled) setToast(`Restore failed: ${res.error ?? 'unknown error'}`)
+  }
+
+  const doLabels = async () => {
+    setBusyTool('labels')
+    const res = await window.factooooo.report.labels()
+    setBusyTool(null)
+    if (res.ok) setToast('Machine labels saved and opened · print them on sticky paper')
+    else if (!res.cancelled) setToast(`Could not make the labels: ${res.error ?? 'unknown error'}`)
   }
 
   const doSheet = async () => {
@@ -137,9 +158,11 @@ export default function Maintenance() {
     const res = await complete(planId)
     if (res?.ok) {
       setToast(`Job recorded · next due ${fmtDate(res.nextDue)}${res.onTime ? '' : ' · completed late'}`)
+      loadParts()
     } else if (res?.error && !/Already recorded/.test(res.error)) {
       setToast(null)
     }
+    return res ?? undefined
   }
 
   const onDefer = async (planId: number, days: number, reason: string) => {
@@ -167,7 +190,13 @@ export default function Maintenance() {
     return schedule
   }, [schedule, filter])
 
-  const counts = { today: today.length, schedule: schedule.length, assets: assets.length, history: history.length }
+  const counts = {
+    today: today.length,
+    schedule: schedule.length,
+    assets: assets.length,
+    history: history.length,
+    parts: parts.length
+  }
 
   return (
     <div className="mx-auto max-w-[1240px] px-7 py-6">
@@ -270,6 +299,9 @@ export default function Maintenance() {
             >
               {t.label}
               <span className="num rounded bg-white/[0.05] px-1.5 text-[9.5px] text-ink-mute">{counts[t.id]}</span>
+              {t.id === 'parts' && lowParts > 0 && (
+                <span className="num rounded bg-amber/15 px-1 text-[9px] text-amber">{lowParts}</span>
+              )}
               {tab === t.id && <span className="absolute inset-x-0 -bottom-px h-[2px] rounded-t bg-teal" />}
             </button>
           ))}
@@ -312,6 +344,10 @@ export default function Maintenance() {
               onDefer={onDefer}
               onSkip={onSkip}
               highlightPlan={highlight?.kind === 'plan' ? highlight.id : null}
+              onChanged={() => {
+                void reload()
+                loadParts()
+              }}
             />
           )}
           {tab === 'schedule' && <ScheduleList rows={filtered} busyPlan={busyPlan} onComplete={onComplete} />}
@@ -323,6 +359,7 @@ export default function Maintenance() {
             />
           )}
           {tab === 'history' && <HistoryTable history={history} />}
+          {tab === 'parts' && <PartsTable parts={parts} />}
         </div>
       )}
 
@@ -382,6 +419,16 @@ export default function Maintenance() {
           >
             {busyTool === 'sheet' ? <Loader2 size={10} className="animate-spin" /> : <Printer size={10} aria-hidden="true" />}
             Shift sheet
+          </button>
+          <button
+            onClick={() => void doLabels()}
+            disabled={busyTool === 'labels'}
+            data-testid="print-labels"
+            title="Save printable labels for every machine"
+            className="flex items-center gap-1.5 rounded border border-line px-2 py-1 text-[10px] text-ink-dim hover:border-line-strong hover:text-ink disabled:opacity-50"
+          >
+            {busyTool === 'labels' ? <Loader2 size={10} className="animate-spin" /> : <Printer size={10} aria-hidden="true" />}
+            Labels
           </button>
           <button
             onClick={() => void doBackup()}

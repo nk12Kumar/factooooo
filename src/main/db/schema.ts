@@ -12,7 +12,7 @@ import type { Db } from './driver'
  * Assets therefore carry runtime hours and a cycle count, which meter-triggered plans measure
  * against. Both are columns on the row, so a usage-based due state is never guessed by the UI.
  */
-export const SCHEMA_VERSION = 5
+export const SCHEMA_VERSION = 6
 
 /**
  * Migration strategy.
@@ -132,6 +132,40 @@ export function migrate(db: Db): void {
       key   TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+
+    -- Spare parts, and what each job consumes. The question that actually stops a job is
+    -- "do we have the filter?", so stock lives where the plan is, not in a separate system.
+    CREATE TABLE IF NOT EXISTS parts (
+      id       INTEGER PRIMARY KEY,
+      code     TEXT NOT NULL UNIQUE,
+      name     TEXT NOT NULL,
+      unit     TEXT NOT NULL DEFAULT 'pcs',
+      on_hand  REAL NOT NULL DEFAULT 0,
+      min_qty  REAL NOT NULL DEFAULT 0,
+      location TEXT,
+      source   TEXT NOT NULL DEFAULT 'sim'
+    );
+
+    CREATE TABLE IF NOT EXISTS plan_parts (
+      id      INTEGER PRIMARY KEY,
+      plan_id INTEGER NOT NULL REFERENCES pm_plans(id) ON DELETE CASCADE,
+      part_id INTEGER NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+      qty     REAL NOT NULL DEFAULT 1
+    );
+
+    -- What was actually taken from the store, tied to the completion that consumed it.
+    CREATE TABLE IF NOT EXISTS part_usage (
+      id         INTEGER PRIMARY KEY,
+      part_id    INTEGER NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+      history_id INTEGER,
+      asset_id   INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+      qty        REAL NOT NULL,
+      at         TEXT NOT NULL,
+      by_user    TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_plan_parts ON plan_parts(plan_id);
+    CREATE INDEX IF NOT EXISTS idx_usage_part  ON part_usage(part_id, at);
   `)
 
   // v1 → v2: usage-based triggers. Guarded by user_version so it runs once per database.
@@ -142,6 +176,12 @@ export function migrate(db: Db): void {
     ensureColumn(db, 'pm_plans', 'meter_unit', 'meter_unit TEXT')
     ensureColumn(db, 'pm_plans', 'meter_interval', 'meter_interval REAL')
     ensureColumn(db, 'pm_plans', 'meter_last', 'meter_last REAL')
+  }
+
+  // v5 → v6: a photo per completion, and a note in the technician's own words.
+  if (current < 6) {
+    ensureColumn(db, 'maintenance_history', 'photo_path', 'photo_path TEXT')
+    ensureColumn(db, 'maintenance_history', 'note', 'note TEXT')
   }
 
   if (current < SCHEMA_VERSION) {

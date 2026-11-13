@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { probeSqlite, type SqliteProbe } from './db/probe'
 import { closeDb, getDb } from './db/database'
-import { getSummary, getSchedule, getAssets, getHistory, completePlan, getToday, deferPlan, skipPlan, recordMeterReading } from './db/maintenance'
+import { getSummary, getSchedule, getAssets, getHistory, completePlan, getToday, deferPlan, skipPlan, recordMeterReading, annotateCompletion } from './db/maintenance'
 import { resetDemoData } from './db/seed'
 import { answerGuideQuery, GUIDE_SUGGESTIONS } from './db/guides'
 import { askDatabase, looksLikeDataQuestion, lookupEntities } from './db/ask'
@@ -14,6 +14,9 @@ import { runDogfood } from './dogfood'
 import { currentTechnician, getSettings, setTechnician } from './db/settings'
 import { looksLikeOurDatabase, restoreBackup, saveBackup, suggestedBackupName } from './lib/backup'
 import { buildTodaySheet } from './reports/today-sheet'
+import { buildLabelSheet } from './reports/labels'
+import { isOwnPhoto, photosDir, storePhoto } from './lib/photos'
+import { listParts, partsForPlan } from './db/parts'
 
 const isDev = !app.isPackaged
 
@@ -131,7 +134,7 @@ function registerIpc() {
   // rolled the schedule forward three intervals for one job. A boundary guard is the only reliable fix.
   const recentlyCompleted = new Map<number, number>()
 
-  ipcMain.handle('maintenance:complete', (_e, planId: number) => {
+  ipcMain.handle('maintenance:complete', (_e, planId: number, extras?: unknown) => {
     const id = intArg(planId, 'planId', { min: 1 })
     const last = recentlyCompleted.get(id) ?? 0
     if (Date.now() - last < 2000) {
@@ -144,7 +147,31 @@ function registerIpc() {
         error: 'Already recorded — this job was just completed'
       }
     }
-    const result = completePlan(db(), id, currentTechnician(db()))
+
+    const raw = (extras ?? {}) as {
+      note?: unknown
+      photoPath?: unknown
+      parts?: unknown
+    }
+    const note = raw.note === undefined || raw.note === null ? null : stringArg(raw.note, 'note', 500)
+    let photoPath: string | null = null
+    if (raw.photoPath) {
+      const candidate = stringArg(raw.photoPath, 'photoPath', 500)
+      // Only a photo we stored ourselves may be attached; anything else could be any file on disk.
+      if (!isOwnPhoto(dataDir(), candidate)) {
+        return { ok: false, planId: id, completedAt: '', nextDue: '', onTime: false, error: 'That photo is not one the app stored.' }
+      }
+      photoPath = candidate
+    }
+
+    const parts = Array.isArray(raw.parts)
+      ? (raw.parts as { partId: unknown; qty: unknown }[]).map((use) => ({
+          partId: intArg(use.partId, 'partId', { min: 1 }),
+          qty: Number(use.qty)
+        }))
+      : []
+
+    const result = completePlan(db(), id, currentTechnician(db()), { note, photoPath, parts })
     if (result.ok) recentlyCompleted.set(id, Date.now())
     return result
   })
@@ -259,6 +286,78 @@ function registerIpc() {
     app.relaunch()
     setTimeout(() => app.exit(0), 300)
     return { ok: true, path: result.previousCopy }
+  })
+
+  ipcMain.handle('maintenance:annotate', (_e, historyId: number, detail?: unknown) => {
+    const raw = (detail ?? {}) as { note?: unknown; photoPath?: unknown; parts?: unknown }
+    const note = raw.note === undefined || raw.note === null ? null : stringArg(raw.note, 'note', 500)
+    let photoPath: string | null = null
+    if (raw.photoPath) {
+      const candidate = stringArg(raw.photoPath, 'photoPath', 500)
+      if (!isOwnPhoto(dataDir(), candidate)) {
+        return { ok: false, error: 'That photo is not one the app stored.', warnings: [] }
+      }
+      photoPath = candidate
+    }
+    const parts = Array.isArray(raw.parts)
+      ? (raw.parts as { partId: unknown; qty: unknown }[]).map((use) => ({
+          partId: intArg(use.partId, 'partId', { min: 1 }),
+          qty: Number(use.qty)
+        }))
+      : []
+    return annotateCompletion(
+      db(),
+      intArg(historyId, 'historyId', { min: 1 }),
+      { note, photoPath, parts },
+      currentTechnician(db())
+    )
+  })
+
+  ipcMain.handle('parts:list', () => listParts(db()))
+  ipcMain.handle('maintenance:plan-parts', (_e, planId: number) =>
+    partsForPlan(db(), intArg(planId, 'planId', { min: 1 }))
+  )
+
+  ipcMain.handle('photos:pick', async () => {
+    const choice = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Attach a photo',
+      properties: ['openFile'],
+      filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'heic', 'bmp'] }]
+    })
+    if (choice.canceled || !choice.filePaths[0]) return { ok: false, cancelled: true }
+    const stored = storePhoto(dataDir(), choice.filePaths[0])
+    logEvent(stored.ok ? 'info' : 'error', 'photo attached', { from: choice.filePaths[0], error: stored.error })
+    return stored.ok ? { ok: true, path: stored.path } : { ok: false, error: stored.error }
+  })
+
+  ipcMain.handle('photos:open', async (_e, path: string) => {
+    const candidate = stringArg(path, 'path', 500)
+    if (!isOwnPhoto(dataDir(), candidate)) return { ok: false, error: 'That photo is outside the app folders.' }
+    const error = await shell.openPath(candidate)
+    return error ? { ok: false, error } : { ok: true }
+  })
+
+  ipcMain.handle('report:labels', async () => {
+    const html = buildLabelSheet(getAssets(db()))
+    const choice = await dialog.showSaveDialog(mainWindow!, {
+      title: 'Save machine labels',
+      defaultPath: join(app.getPath('documents'), 'machine-labels.pdf'),
+      filters: [{ name: 'PDF', extensions: ['pdf'] }]
+    })
+    if (choice.canceled || !choice.filePath) return { ok: false, cancelled: true }
+
+    const printer = new BrowserWindow({ show: false, width: 900, height: 1200 })
+    try {
+      await printer.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+      const pdf = await printer.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
+      writeFileSync(choice.filePath, pdf)
+      await shell.openPath(choice.filePath)
+      return { ok: true, path: choice.filePath, bytes: pdf.length }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    } finally {
+      printer.destroy()
+    }
   })
 
   ipcMain.handle('report:today-sheet', async () => {

@@ -1,5 +1,6 @@
 import type { HistoryRow } from '@shared/types'
 import { fmtDate } from '@/lib/format'
+import { ImageIcon } from 'lucide-react'
 
 /** Completion log, newest first. */
 export default function HistoryTable({ history }: { history: HistoryRow[] }) {
@@ -9,7 +10,7 @@ export default function HistoryTable({ history }: { history: HistoryRow[] }) {
         <caption className="sr-only">Completion history, most recent first</caption>
         <thead>
           <tr className="border-b border-line/70 bg-void/30">
-            {['Completed', 'Asset', 'Task', 'Technician', 'Hours', 'Result'].map((h) => (
+            {['Completed', 'Asset', 'Task', 'Technician', 'Hours', 'Result', 'Evidence'].map((h) => (
               <th
                 key={h}
                 scope="col"
@@ -43,6 +44,29 @@ export default function HistoryTable({ history }: { history: HistoryRow[] }) {
                 >
                   {h.onTime ? 'on time' : 'late'}
                 </span>
+              </td>
+              <td className="px-4 py-2.5">
+                {h.photoPath || h.note ? (
+                  <div className="flex items-center gap-1.5">
+                    {h.photoPath && (
+                      <button
+                        onClick={() => void window.factooooo.photos.open(h.photoPath!)}
+                        data-testid="history-photo"
+                        title="Open the photo attached to this job"
+                        className="rounded border border-line p-1 text-ink-mute hover:border-line-strong hover:text-ink"
+                      >
+                        <ImageIcon size={11} aria-hidden="true" />
+                      </button>
+                    )}
+                    {h.note && (
+                      <span className="max-w-[220px] truncate text-[10.5px] text-ink-mute" title={h.note}>
+                        {h.note}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <span className="text-[10.5px] text-ink-mute/50">—</span>
+                )}
               </td>
             </tr>
           ))}

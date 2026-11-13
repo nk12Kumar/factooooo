@@ -8,6 +8,7 @@ import type {
   PlanActionResult,
   ScheduleRow
 } from '../../shared/types'
+import { consumeParts } from './parts'
 
 interface PlanQueryRow {
   id: number
@@ -228,6 +229,7 @@ export function getHistory(db: Db, limit = 40): HistoryRow[] {
   const rows = db
     .prepare(
       `SELECT h.id, h.completed_at, h.due_at, h.completed_by, h.hours, h.on_time,
+              h.photo_path, h.note,
               a.tag, a.name AS asset_name, p.title, p.task_code
        FROM maintenance_history h
        JOIN assets a ON a.id = h.asset_id
@@ -246,6 +248,8 @@ export function getHistory(db: Db, limit = 40): HistoryRow[] {
     asset_name: string
     title: string
     task_code: string
+    photo_path: string | null
+    note: string | null
   }[]
 
   return rows.map((r) => ({
@@ -258,7 +262,9 @@ export function getHistory(db: Db, limit = 40): HistoryRow[] {
     assetTag: r.tag,
     assetName: r.asset_name,
     title: r.title,
-    taskCode: r.task_code
+    taskCode: r.task_code,
+    photoPath: r.photo_path,
+    note: r.note
   }))
 }
 
@@ -269,14 +275,30 @@ export interface CompletionResult {
   nextDue: string
   onTime: boolean
   error?: string
+  /** things worth saying after a successful write, e.g. a part that is now low */
+  warnings?: string[]
+  /** the history row that was written, so the UI can attach a photo or parts to it */
+  historyId?: number
 }
 
 /**
  * Marks a plan as done: appends a history row and rolls the schedule forward by one interval.
  * This is a real write — the UI's numbers move because the database changed.
  */
-export function completePlan(db: Db, planId: number, completedBy = 'Operator'): CompletionResult {
+export interface CompletionExtras {
+  note?: string | null
+  photoPath?: string | null
+  parts?: { partId: number; qty: number }[]
+}
+
+export function completePlan(
+  db: Db,
+  planId: number,
+  completedBy = 'Operator',
+  extras: CompletionExtras = {}
+): CompletionResult {
   const today = todayIso()
+  let historyId: number | null = null
   const plan = db
     .prepare(
       `SELECT p.id, p.asset_id, p.next_due, p.interval_days, p.est_hours,
@@ -319,11 +341,24 @@ export function completePlan(db: Db, planId: number, completedBy = 'Operator'): 
 
   db.exec('BEGIN')
   try {
-    db.prepare(
+    const inserted = db.prepare(
       `INSERT INTO maintenance_history
-         (plan_id, asset_id, completed_at, due_at, completed_by, hours, on_time, notes, source)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(planId, plan.asset_id, today, plan.next_due, completedBy, plan.est_hours, onTime ? 1 : 0, null, 'sim')
+         (plan_id, asset_id, completed_at, due_at, completed_by, hours, on_time, notes, source, note, photo_path)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      planId,
+      plan.asset_id,
+      today,
+      plan.next_due,
+      completedBy,
+      plan.est_hours,
+      onTime ? 1 : 0,
+      null,
+      'sim',
+      extras.note?.trim() || null,
+      extras.photoPath || null
+    )
+    historyId = Number(inserted.lastInsertRowid)
 
     if (isMeter) {
       db.prepare('UPDATE pm_plans SET meter_last = ?, last_done = ?, next_due = ? WHERE id = ?').run(
@@ -354,7 +389,61 @@ export function completePlan(db: Db, planId: number, completedBy = 'Operator'): 
     }
   }
 
-  return { ok: true, planId, completedAt: today, nextDue, onTime }
+  // Spares are deducted after the completion is safely committed. Stock that cannot cover the job is
+  // refused before anything is written, so a completion never leaves the shelf count wrong.
+  const warnings: string[] = []
+  if (extras.parts && extras.parts.length > 0) {
+    const taken = consumeParts(db, plan.asset_id, historyId, extras.parts, today, completedBy)
+    if (!taken.ok) {
+      warnings.push(`Completion recorded, but parts were not deducted: ${taken.error}`)
+    }
+    warnings.push(...taken.warnings)
+  }
+
+  return { ok: true, planId, completedAt: today, nextDue, onTime, warnings, historyId: historyId ?? undefined }
+}
+
+/**
+ * Add detail to a completion that is already recorded: a note, a photo, and the parts used.
+ *
+ * Documentation is optional and comes *after* the job is safely recorded, so a technician with dirty
+ * hands is never blocked from closing a job by a photo prompt.
+ */
+export function annotateCompletion(
+  db: Db,
+  historyId: number,
+  detail: { note?: string | null; photoPath?: string | null; parts?: { partId: number; qty: number }[] },
+  byUser = 'Operator'
+): { ok: boolean; error?: string; warnings: string[] } {
+  const row = db
+    .prepare('SELECT id, asset_id, completed_at, note, photo_path FROM maintenance_history WHERE id = ?')
+    .get(historyId) as
+    | { id: number; asset_id: number; completed_at: string; note: string | null; photo_path: string | null }
+    | undefined
+  if (!row) return { ok: false, error: 'That completion no longer exists', warnings: [] }
+
+  const warnings: string[] = []
+  try {
+    db.prepare('UPDATE maintenance_history SET note = COALESCE(?, note), photo_path = COALESCE(?, photo_path) WHERE id = ?').run(
+      detail.note?.trim() || null,
+      detail.photoPath || null,
+      historyId
+    )
+    db.prepare(
+      `INSERT INTO maintenance_events (plan_id, asset_id, kind, at, by_user, reason, detail, source)
+       VALUES ((SELECT plan_id FROM maintenance_history WHERE id = ?), ?, 'complete', ?, ?, ?, ?, 'sim')`
+    ).run(historyId, row.asset_id, todayIso(), byUser, 'details added', `history ${historyId}`)
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err), warnings }
+  }
+
+  if (detail.parts && detail.parts.length > 0) {
+    const taken = consumeParts(db, row.asset_id, historyId, detail.parts, row.completed_at, byUser)
+    if (!taken.ok) return { ok: false, error: taken.error, warnings }
+    warnings.push(...taken.warnings)
+  }
+
+  return { ok: true, warnings }
 }
 
 /* ------------------------------------------------------------------ the daily worklist */

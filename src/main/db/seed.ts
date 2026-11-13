@@ -10,6 +10,27 @@ import { DEFER_REASONS, SKIP_REASONS } from '../../shared/reasons'
  * in the UI. Every row is written with source='sim'.
  */
 
+const PARTS = [
+  { code: 'FILT-100', name: 'Intake filter element', unit: 'pcs', onHand: 4, minQty: 2, location: 'Store A · shelf 1' },
+  { code: 'FILT-220', name: 'Hydraulic return filter', unit: 'pcs', onHand: 1, minQty: 2, location: 'Store A · shelf 1' },
+  { code: 'BELT-A42', name: 'Drive belt A42', unit: 'pcs', onHand: 6, minQty: 2, location: 'Store A · shelf 3' },
+  { code: 'OIL-46', name: 'Hydraulic oil ISO 46', unit: 'L', onHand: 60, minQty: 20, location: 'Bunded store' },
+  { code: 'GRS-EP2', name: 'Grease EP2 cartridge', unit: 'pcs', onHand: 12, minQty: 4, location: 'Store A · shelf 2' },
+  { code: 'BRG-6205', name: 'Bearing 6205-2RS', unit: 'pcs', onHand: 3, minQty: 4, location: 'Store B · drawer 6' },
+  { code: 'SEAL-32', name: 'Shaft seal 32 × 52 × 7', unit: 'pcs', onHand: 8, minQty: 2, location: 'Store B · drawer 2' },
+  { code: 'CLN-5L', name: 'Chip conveyor cleaner 5 L', unit: 'pcs', onHand: 2, minQty: 1, location: 'Store A · floor' }
+]
+
+const PART_HINTS: { match: RegExp; code: string; qty: number }[] = [
+  { match: /filter/i, code: 'FILT-100', qty: 1 },
+  { match: /hydraulic/i, code: 'OIL-46', qty: 10 },
+  { match: /belt|drive/i, code: 'BELT-A42', qty: 1 },
+  { match: /grease|lubricat/i, code: 'GRS-EP2', qty: 2 },
+  { match: /bearing|spindle/i, code: 'BRG-6205', qty: 2 },
+  { match: /seal|leak/i, code: 'SEAL-32', qty: 1 },
+  { match: /chip|conveyor/i, code: 'CLN-5L', qty: 1 }
+]
+
 function mulberry32(seed: number) {
   let a = seed >>> 0
   return () => {
@@ -119,7 +140,7 @@ export function seedDemoData(db: Db): void {
   db.exec('BEGIN')
   try {
     db.exec(
-      'DELETE FROM maintenance_events; DELETE FROM meter_readings; DELETE FROM maintenance_history; DELETE FROM pm_plans; DELETE FROM assets;'
+      'DELETE FROM part_usage; DELETE FROM plan_parts; DELETE FROM parts; DELETE FROM maintenance_events; DELETE FROM meter_readings; DELETE FROM maintenance_history; DELETE FROM pm_plans; DELETE FROM assets;'
     )
 
     const insertAsset = db.prepare(
@@ -216,6 +237,28 @@ export function seedDemoData(db: Db): void {
       }
     }
 
+    // Spares. Enough to be plausible, with two deliberately below their reorder point so the
+    // low-stock warning has something true to say on first launch.
+    const insertPart = db.prepare(
+      'INSERT INTO parts (code, name, unit, on_hand, min_qty, location, source) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    )
+    const partIds = new Map<string, number>()
+    for (const part of PARTS) {
+      const res = insertPart.run(part.code, part.name, part.unit, part.onHand, part.minQty, part.location, 'sim')
+      partIds.set(part.code, Number(res.lastInsertRowid))
+    }
+
+    // Tie parts to the jobs that consume them, by keyword in the task title.
+    const insertPlanPart = db.prepare('INSERT INTO plan_parts (plan_id, part_id, qty) VALUES (?, ?, ?)')
+    const planRows = db.prepare('SELECT id, title FROM pm_plans').all() as { id: number; title: string }[]
+    for (const plan of planRows) {
+      for (const hint of PART_HINTS) {
+        if (!hint.match.test(plan.title)) continue
+        const partId = partIds.get(hint.code)
+        if (partId) insertPlanPart.run(plan.id, partId, hint.qty)
+      }
+    }
+
     db.exec('COMMIT')
   } catch (err) {
     db.exec('ROLLBACK')
@@ -225,7 +268,7 @@ export function seedDemoData(db: Db): void {
 
 export function resetDemoData(db: Db): void {
   db.exec(
-    'DELETE FROM maintenance_events; DELETE FROM meter_readings; DELETE FROM maintenance_history; DELETE FROM pm_plans; DELETE FROM assets;'
+    'DELETE FROM part_usage; DELETE FROM plan_parts; DELETE FROM parts; DELETE FROM maintenance_events; DELETE FROM meter_readings; DELETE FROM maintenance_history; DELETE FROM pm_plans; DELETE FROM assets;'
   )
   seedDemoData(db)
 }
