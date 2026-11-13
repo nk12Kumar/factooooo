@@ -62,13 +62,26 @@ export interface FactoooooApi {
   }
   report: {
     todaySheet: () => Promise<FileResult>
+    labels: () => Promise<FileResult>
+  }
+  parts: {
+    list: () => Promise<PartRow[]>
+  }
+  photos: {
+    pick: () => Promise<FileResult>
+    open: (path: string) => Promise<{ ok: boolean; error?: string }>
   }
   maintenance: {
     summary: () => Promise<MaintenanceSummary>
     schedule: () => Promise<ScheduleRow[]>
     assets: () => Promise<AssetRow[]>
     history: (limit?: number) => Promise<HistoryRow[]>
-    complete: (planId: number) => Promise<CompletionResult>
+    complete: (planId: number, extras?: CompletionExtras) => Promise<CompletionResult>
+    planParts: (planId: number) => Promise<PlanPartRow[]>
+    annotate: (
+      historyId: number,
+      detail: CompletionExtras
+    ) => Promise<{ ok: boolean; error?: string; warnings: string[] }>
     resetDemo: () => Promise<{ ok: boolean }>
     today: (horizonDays?: number) => Promise<ScheduleRow[]>
     defer: (planId: number, days: number, reason: string) => Promise<PlanActionResult>
@@ -172,6 +185,43 @@ export interface HistoryRow {
   assetName: string
   title: string
   taskCode: string
+  /** absolute path to a stored photo, or null */
+  photoPath: string | null
+  /** the technician's own words, if they left any */
+  note: string | null
+}
+
+/* -------------------------------------------------------------------- spares */
+
+export interface PartRow {
+  id: number
+  code: string
+  name: string
+  unit: string
+  onHand: number
+  minQty: number
+  location: string | null
+  /** on hand at or below the reorder point */
+  low: boolean
+}
+
+export interface PlanPartRow {
+  partId: number
+  code: string
+  name: string
+  unit: string
+  /** quantity the plan expects to use */
+  qty: number
+  onHand: number
+  enough: boolean
+}
+
+export interface StockAnswer {
+  parts: PartRow[]
+  lowCount: number
+  totalCount: number
+  /** "FILT-01 → replace intake filter" style lines, when a machine was named */
+  neededBy: string[]
 }
 
 export interface CompletionResult {
@@ -206,6 +256,13 @@ export interface MeterReadingResult {
 export interface AppSettings {
   /** the name that signs every completion, deferral, skip and reading */
   technician: string
+}
+
+export interface CompletionExtras {
+  note?: string | null
+  /** path inside the app's photos folder, as returned by photos.pick */
+  photoPath?: string | null
+  parts?: { partId: number; qty: number }[]
 }
 
 export interface FileResult {

@@ -1,6 +1,7 @@
 import type { Db } from './driver'
-import type { AskAnswer, LookupHit } from '../../shared/types'
+import type { AskAnswer, LookupHit, ScheduleRow } from '../../shared/types'
 import { getAssets, getSchedule } from './maintenance'
+import { stockAnswer } from './parts'
 import { addDays, isoOf, mondayOf, monthBounds, todayIso } from '../lib/dates'
 
 /**
@@ -12,7 +13,7 @@ import { addDays, isoOf, mondayOf, monthBounds, todayIso } from '../lib/dates'
  * UI uses, which is what stops the assistant disagreeing with the screen.
  */
 
-type Intent = 'overdue' | 'due' | 'history' | 'compliance' | 'asset' | 'events' | 'aggregate'
+type Intent = 'overdue' | 'due' | 'history' | 'compliance' | 'asset' | 'events' | 'aggregate' | 'stock'
 
 interface Window {
   from: string
@@ -92,6 +93,11 @@ function detectIntent(q: string): Intent | null {
   if (/\b(deferred?|deferrals?|postpon\w*|reschedul\w*|skipped?|skips?|reasons?|audit|trail|event log)\b/.test(q)) {
     return 'events'
   }
+  // Stock questions before everything else: "do we have the filter?" is not a request for the
+  // procedure, and answering it with a guide would be the most annoying possible reply.
+  if (/\b(parts?|spares?|stock|inventory|on hand|reorder|low stock|do we have|out of)\b/.test(q)) {
+    return 'stock'
+  }
   // Ranking questions before the plain list questions: "top machines by overdue hours" is an
   // aggregation, even though it contains the word overdue.
   if (
@@ -122,10 +128,19 @@ export function askDatabase(db: Db, query: string, scope?: string): AskAnswer {
 
   const scopeLabel = asset.tag ? `${asset.tag}${asset.name ? ` (${asset.name})` : ''}` : 'all assets'
 
+  // Filters people actually type: "overdue on line B", "critical jobs this week".
+  const lineFilter = q.match(/\bline\s+([a-c])\b/)?.[1]?.toUpperCase() ?? null
+  const criticalOnly = /\bcritical only\b|\bonly critical\b|\bcritical jobs\b/.test(q)
+  const filterNote = [lineFilter ? `line ${lineFilter}` : null, criticalOnly ? 'criticality critical' : null]
+    .filter(Boolean)
+    .join(' · ')
+  const passesFilters = (row: ScheduleRow): boolean =>
+    (!lineFilter || row.line.toUpperCase().includes(lineFilter)) && (!criticalOnly || row.criticality === 'critical')
+
   /* ------------------------------------------------------------------ overdue */
   if (intent === 'overdue') {
     const rows = getSchedule(db).filter(
-      (r) => r.state === 'overdue' && (!asset.tag || r.assetTag === asset.tag)
+      (r) => r.state === 'overdue' && (!asset.tag || r.assetTag === asset.tag) && passesFilters(r)
     )
     const hours = Math.round(rows.reduce((s, r) => s + r.estHours, 0) * 10) / 10
     return {
@@ -135,7 +150,7 @@ export function askDatabase(db: Db, query: string, scope?: string): AskAnswer {
         rows.length === 0
           ? `No plan is past its due point as of ${today}.`
           : `Measured against today (${today}). Usage-triggered plans count as overdue only when the machine counter has passed the threshold.`,
-      filter: `state = overdue · scope: ${scopeLabel} · as of ${today}`,
+      filter: `state = overdue · scope: ${scopeLabel}${filterNote ? ` · ${filterNote}` : ''} · as of ${today}`,
       sql: `schedule() WHERE state='overdue'${asset.tag ? ` AND asset_tag='${asset.tag}'` : ''}`,
       columns: wantsCount ? ['Overdue'] : ['Asset', 'Task', 'Due point', 'Late by'],
       rows: wantsCount
@@ -161,13 +176,14 @@ export function askDatabase(db: Db, query: string, scope?: string): AskAnswer {
         (r.trigger === 'meter'
           ? (r.meterPct ?? 0) <= 0.3
           : r.daysUntil >= 0 && r.daysUntil <= horizon) &&
-        (!asset.tag || r.assetTag === asset.tag)
+        (!asset.tag || r.assetTag === asset.tag) &&
+        passesFilters(r)
     )
     return {
       kind: 'data',
       title: `${rows.length} job${rows.length === 1 ? '' : 's'} approaching for ${scopeLabel}`,
       summary: `Calendar plans due within ${horizon} days, plus usage plans with under 30 % of their interval left.`,
-      filter: `due within ${horizon} days · scope: ${scopeLabel}`,
+      filter: `due within ${horizon} days · scope: ${scopeLabel}${filterNote ? ` · ${filterNote}` : ''}`,
       sql: `schedule() WHERE state<>'overdue' AND (days_until<=${horizon} OR meter_pct<=0.30)`,
       columns: wantsCount ? ['Due'] : ['Asset', 'Task', 'When'],
       rows: wantsCount
@@ -263,6 +279,40 @@ export function askDatabase(db: Db, query: string, scope?: string): AskAnswer {
             r.reason ?? '—',
             r.detail ?? '—'
           ])
+    }
+  }
+
+  /* ------------------------------------------------------------------ spares */
+  if (intent === 'stock') {
+    const answer = stockAnswer(db, q, asset.tag)
+    const low = answer.parts.filter((p) => p.low).length
+
+    return {
+      kind: 'data',
+      title:
+        answer.parts.length === 0
+          ? `Nothing in the store matches "${query.trim().slice(0, 40)}"`
+          : `${answer.parts.length} part${answer.parts.length === 1 ? '' : 's'} · ${low} below the reorder point`,
+      summary:
+        answer.parts.length === 0
+          ? `The store holds ${answer.totalCount} parts; ${answer.lowCount} of them are at or below their reorder point. Try a part code (FILT-100) or a word from the name.`
+          : [
+              answer.neededBy.length > 0 ? `Needed by: ${answer.neededBy.slice(0, 3).join('; ')}.` : null,
+              `Stock across ${answer.totalCount} parts, ${answer.lowCount} at or below the reorder point.`
+            ]
+              .filter(Boolean)
+              .join(' '),
+      filter: `parts${asset.tag ? ` · plans on ${asset.tag}` : ''}`,
+      sql: `SELECT code, name, on_hand, min_qty, location FROM parts ORDER BY code`,
+      columns: ['Code', 'Part', 'On hand', 'Reorder at', 'Location', 'Status'],
+      rows: answer.parts.map((p) => [
+        p.code,
+        p.name,
+        `${p.onHand} ${p.unit}`,
+        p.minQty,
+        p.location ?? '—',
+        p.low ? 'LOW' : 'ok'
+      ])
     }
   }
 

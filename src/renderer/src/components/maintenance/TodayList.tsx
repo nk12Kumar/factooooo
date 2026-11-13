@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { CheckCircle2, Clock, Loader2, SkipForward } from 'lucide-react'
-import type { ScheduleRow } from '@shared/types'
+import { Camera, CheckCircle2, Clock, Loader2, Package, SkipForward } from 'lucide-react'
+import type { PlanPartRow, ScheduleRow } from '@shared/types'
 import { PRIORITY_COLOR, fmtNum, fmtShort, unitLabel } from '@/lib/format'
 import { DEFER_REASONS } from '@shared/reasons'
 import StateChip from './StateChip'
@@ -26,21 +26,33 @@ export default function TodayList({
   onComplete,
   onDefer,
   onSkip,
-  highlightPlan = null
+  highlightPlan = null,
+  onChanged
 }: {
   rows: ScheduleRow[]
   horizon: number
   onHorizonChange: (days: number) => void
   busyPlan: number | null
-  onComplete: (planId: number) => void
+  onComplete: (planId: number) => Promise<{ ok?: boolean; historyId?: number } | void>
   onDefer: (planId: number, days: number, reason: string) => Promise<boolean>
   onSkip: (planId: number, reason: string) => Promise<boolean>
   highlightPlan?: number | null
+  onChanged?: () => void
 }) {
   const [pending, setPending] = useState<Pending>(null)
   const [reason, setReason] = useState<string>(DEFER_REASONS[0])
   const [days, setDays] = useState(7)
   const [saving, setSaving] = useState(false)
+
+  // Completion is instant; documentation is optional and comes afterwards, so a technician with
+  // dirty hands is never blocked by a photo prompt when closing a job.
+  const [after, setAfter] = useState<{ planId: number; historyId?: number } | null>(null)
+  const [note, setNote] = useState('')
+  const [photo, setPhoto] = useState<string | null>(null)
+  const [needed, setNeeded] = useState<PlanPartRow[]>([])
+  const [take, setTake] = useState<Record<number, number>>({})
+  const [detailError, setDetailError] = useState<string | null>(null)
+  const [savingDetail, setSavingDetail] = useState(false)
 
   // Arriving from the palette should land with the row in view, not at the top of a long list.
   useEffect(() => {
@@ -49,6 +61,48 @@ export default function TodayList({
       .querySelector(`[data-today-plan="${highlightPlan}"]`)
       ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }, [highlightPlan])
+
+  const finish = async (planId: number) => {
+    const res = await onComplete(planId)
+    if (res && typeof res === 'object' && res.ok === false) return
+    const historyId = res && typeof res === 'object' ? res.historyId : undefined
+    setAfter({ planId, historyId })
+    setNote('')
+    setPhoto(null)
+    setTake({})
+    setDetailError(null)
+    try {
+      setNeeded(await window.factooooo.maintenance.planParts(planId))
+    } catch {
+      setNeeded([])
+    }
+  }
+
+  const attachPhoto = async () => {
+    const picked = await window.factooooo.photos.pick()
+    if (picked.ok && picked.path) setPhoto(picked.path)
+    else if (!picked.cancelled && picked.error) setDetailError(picked.error)
+  }
+
+  const saveDetail = async () => {
+    if (!after?.historyId) return
+    setSavingDetail(true)
+    const parts = Object.entries(take)
+      .filter(([, qty]) => qty > 0)
+      .map(([partId, qty]) => ({ partId: Number(partId), qty }))
+    const res = await window.factooooo.maintenance.annotate(after.historyId, {
+      note: note.trim() || null,
+      photoPath: photo,
+      parts
+    })
+    setSavingDetail(false)
+    if (res.ok) {
+      setAfter(null)
+      onChanged?.()
+    } else {
+      setDetailError(res.error ?? 'Could not save the details')
+    }
+  }
 
   const open = (next: Pending) => {
     setPending(next)
@@ -139,7 +193,7 @@ export default function TodayList({
 
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
-                    onClick={() => onComplete(row.planId)}
+                    onClick={() => void finish(row.planId)}
                     disabled={busyPlan === row.planId}
                     data-testid="today-done"
                     className="flex items-center gap-1.5 rounded border border-teal/30 bg-teal/[0.08] px-2.5 py-1.5 text-[11px] font-medium text-teal transition-colors hover:border-teal/50 hover:bg-teal/15 disabled:opacity-50"
@@ -227,6 +281,87 @@ export default function TodayList({
                         : 'Records that the job was not done. It stays overdue — nothing is hidden.'}
                     </p>
                   </div>
+                </div>
+              )}
+
+              {after?.planId === row.planId && (
+                <div data-testid="after-panel" className="border-t border-line/60 bg-teal/[0.03] px-4 py-3">
+                  <div className="flex items-center gap-2 pb-2">
+                    <CheckCircle2 size={11} className="text-ok" aria-hidden="true" />
+                    <span className="text-[11.5px] text-ink-dim">
+                      Recorded. Add a note, a photo or the parts you used — or close this and carry on.
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-end gap-3">
+                    <label className="min-w-[240px] flex-1">
+                      <span className="eyebrow block pb-1">Note (optional)</span>
+                      <input
+                        value={note}
+                        onChange={(e) => setNote(e.target.value)}
+                        data-testid="after-note"
+                        maxLength={500}
+                        placeholder="What you found or did"
+                        className="w-full rounded border border-line bg-elevated px-2 py-1.5 text-[11.5px] text-ink placeholder:text-ink-mute/60 focus:outline-none"
+                      />
+                    </label>
+                    <button
+                      onClick={() => void attachPhoto()}
+                      data-testid="after-photo"
+                      className="flex items-center gap-1.5 rounded border border-line bg-elevated px-2.5 py-1.5 text-[11px] text-ink-dim hover:border-line-strong hover:text-ink"
+                    >
+                      <Camera size={11} aria-hidden="true" />
+                      {photo ? 'Photo attached' : 'Attach photo'}
+                    </button>
+                    <button
+                      onClick={() => void saveDetail()}
+                      disabled={savingDetail || !after.historyId}
+                      data-testid="after-save"
+                      className="rounded border border-teal/30 bg-teal/[0.08] px-3 py-1.5 text-[11.5px] font-medium text-teal hover:bg-teal/15 disabled:opacity-50"
+                    >
+                      {savingDetail ? 'Saving…' : 'Save details'}
+                    </button>
+                    <button
+                      onClick={() => setAfter(null)}
+                      data-testid="after-skip"
+                      className="rounded border border-line px-3 py-1.5 text-[11.5px] text-ink-mute hover:text-ink-dim"
+                    >
+                      Later
+                    </button>
+                  </div>
+
+                  {needed.length > 0 && (
+                    <div className="mt-2.5 rounded border border-line/70 bg-void/30 px-2.5 py-2">
+                      <div className="flex items-center gap-1.5 pb-1">
+                        <Package size={10} className="text-ink-mute" aria-hidden="true" />
+                        <span className="eyebrow">Parts this job expects</span>
+                      </div>
+                      <div className="flex flex-wrap gap-3">
+                        {needed.map((part) => (
+                          <label
+                            key={part.partId}
+                            className={`flex items-center gap-1.5 text-[11px] ${part.enough ? 'text-ink-dim' : 'text-amber'}`}
+                          >
+                            <input
+                              type="checkbox"
+                              data-testid={`after-part-${part.code}`}
+                              checked={(take[part.partId] ?? 0) > 0}
+                              onChange={(e) =>
+                                setTake((prev) => ({ ...prev, [part.partId]: e.target.checked ? part.qty : 0 }))
+                              }
+                            />
+                            <span className="num">{part.code}</span>
+                            <span>{part.name}</span>
+                            <span className="num text-ink-mute">
+                              ×{part.qty} · {part.onHand} in stock
+                              {!part.enough ? ' (not enough)' : ''}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {detailError && <p className="mt-2 text-[11px] text-danger">{detailError}</p>}
                 </div>
               )}
             </li>

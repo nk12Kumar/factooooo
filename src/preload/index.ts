@@ -17,14 +17,25 @@ const api: FactoooooApi = {
     restore: () => ipcRenderer.invoke('data:restore')
   },
   report: {
-    todaySheet: () => ipcRenderer.invoke('report:today-sheet')
+    todaySheet: () => ipcRenderer.invoke('report:today-sheet'),
+    labels: () => ipcRenderer.invoke('report:labels')
+  },
+  parts: {
+    list: () => ipcRenderer.invoke('parts:list')
+  },
+  photos: {
+    pick: () => ipcRenderer.invoke('photos:pick'),
+    open: (path: string) => ipcRenderer.invoke('photos:open', path)
   },
   maintenance: {
     summary: () => ipcRenderer.invoke('maintenance:summary'),
     schedule: () => ipcRenderer.invoke('maintenance:schedule'),
     assets: () => ipcRenderer.invoke('maintenance:assets'),
     history: (limit?: number) => ipcRenderer.invoke('maintenance:history', limit ?? 40),
-    complete: (planId: number) => ipcRenderer.invoke('maintenance:complete', planId),
+    complete: (planId: number, extras?: unknown) => ipcRenderer.invoke('maintenance:complete', planId, extras),
+    planParts: (planId: number) => ipcRenderer.invoke('maintenance:plan-parts', planId),
+    annotate: (historyId: number, detail: unknown) =>
+      ipcRenderer.invoke('maintenance:annotate', historyId, detail),
     resetDemo: () => ipcRenderer.invoke('maintenance:reset-demo'),
     today: (horizonDays?: number) => ipcRenderer.invoke('maintenance:today', horizonDays ?? 7),
     defer: (planId: number, days: number, reason: string) =>
