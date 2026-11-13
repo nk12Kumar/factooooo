@@ -22,7 +22,9 @@ const api: FactoooooApi = {
     labels: () => ipcRenderer.invoke('report:labels'),
     month: (year: number, month: number) => ipcRenderer.invoke('report:month', year, month),
     export: (kind: 'pdf' | 'excel', targetPath?: string) =>
-      ipcRenderer.invoke('report:export', kind, targetPath)
+      ipcRenderer.invoke('report:export', kind, targetPath),
+    workOrder: (taskId: number, targetPath?: string) =>
+      ipcRenderer.invoke('report:work-order', taskId, targetPath)
   },
   parts: {
     list: () => ipcRenderer.invoke('parts:list')

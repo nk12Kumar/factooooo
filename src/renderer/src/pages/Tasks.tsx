@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Camera, Loader2, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Camera, Loader2, Pencil, Plus, Printer, Search, Trash2, X } from 'lucide-react'
 import type { Category, CurrentUser, Machine, PartRow, TaskInput, TaskRow, Technician } from '@shared/types'
 import { fmtDate } from '@/lib/format'
 
@@ -414,6 +414,7 @@ export default function Tasks({ user }: { user?: CurrentUser | null }) {
 
   const [editing, setEditing] = useState<TaskInput | null>(null)
   const [deleting, setDeleting] = useState<TaskRow | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -458,6 +459,17 @@ export default function Tasks({ user }: { user?: CurrentUser | null }) {
     }
     return by
   }, [tasks])
+
+  const printWorkOrder = async (taskId: number) => {
+    setError(null)
+    try {
+      const res = await window.factooooo.report.workOrder(taskId)
+      if (res.ok) setMessage(`Work order saved: ${res.path}`)
+      else if (!res.cancelled) setError(res.error ?? 'Could not print the work order')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
 
   const remove = async () => {
     if (!deleting) return
@@ -561,6 +573,11 @@ export default function Tasks({ user }: { user?: CurrentUser | null }) {
       {error && (
         <div role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-[12px] text-red-700">
           {error}
+        </div>
+      )}
+      {!error && message && (
+        <div role="status" data-testid="task-message" className="mt-3 rounded-md bg-emerald-50 px-3 py-2 text-[12px] text-emerald-800">
+          {message}
         </div>
       )}
 
@@ -676,6 +693,14 @@ export default function Tasks({ user }: { user?: CurrentUser | null }) {
                     )}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                    <button
+                      onClick={() => void printWorkOrder(task.id)}
+                      data-testid="task-print"
+                      title="Print this work order"
+                      className="mr-1 rounded border border-slate-200 p-1 text-slate-500 hover:border-slate-300 hover:text-slate-800"
+                    >
+                      <Printer size={11} />
+                    </button>
                     <button
                       onClick={() =>
                         setEditing({

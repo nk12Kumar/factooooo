@@ -18,6 +18,7 @@ import { buildLabelSheet } from './reports/labels'
 import { monthlyReport } from './db/report'
 import { deleteCategory, deleteMachine, deletePerson, saveCategory, saveMachine, savePerson } from './db/masterdata'
 import { buildReportHtml, buildWorkbook } from './reports/report-export'
+import { buildWorkOrderHtml } from './reports/work-order'
 import { isOwnPhoto, photosDir, storePhoto } from './lib/photos'
 import { listParts, partsForPlan } from './db/parts'
 import {
@@ -429,6 +430,39 @@ function registerIpc() {
   ipcMain.handle('report:month', (_e, year: number, month: number) =>
     monthlyReport(db(), intArg(year, 'year', { min: 2000, max: 2100 }), intArg(month, 'month', { min: 0, max: 11 }))
   )
+
+  ipcMain.handle('report:work-order', async (_e, taskId: number, targetPath?: string) => {
+    const id = intArg(taskId, 'taskId', { min: 1 })
+    const task = getTask(db(), id)
+    if (!task) return { ok: false, error: 'That task no longer exists.' }
+
+    let target = typeof targetPath === 'string' && targetPath.length > 0 ? targetPath : null
+    if (!target) {
+      const choice = await dialog.showSaveDialog(mainWindow!, {
+        title: 'Save the work order',
+        defaultPath: join(app.getPath('documents'), `work-order-${task.machineCode}-${id}.pdf`),
+        filters: [{ name: 'PDF', extensions: ['pdf'] }]
+      })
+      if (choice.canceled || !choice.filePath) return { ok: false, cancelled: true }
+      target = choice.filePath
+    }
+
+    const printer = new BrowserWindow({ show: false, width: 900, height: 1200 })
+    try {
+      await printer.loadURL(
+        `data:text/html;charset=utf-8,${encodeURIComponent(buildWorkOrderHtml(task, currentTechnician(db())))}`
+      )
+      const pdf = await printer.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
+      writeFileSync(target, pdf)
+      logEvent('info', 'work order printed', { taskId: id, path: target, bytes: pdf.length })
+      if (!targetPath) await shell.openPath(target)
+      return { ok: true, path: target, bytes: pdf.length }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    } finally {
+      printer.destroy()
+    }
+  })
 
   ipcMain.handle('report:export', async (_e, kind: string, targetPath?: string) => {
     const report = monthlyReport(db(), new Date().getUTCFullYear(), new Date().getUTCMonth())
