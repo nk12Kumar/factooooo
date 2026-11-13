@@ -6,6 +6,7 @@ import { getDb } from './db/database'
 import { getSummary, getSchedule, getAssets, getHistory, completePlan } from './db/maintenance'
 import { resetDemoData } from './db/seed'
 import { answerGuideQuery, GUIDE_SUGGESTIONS } from './db/guides'
+import { askDatabase, looksLikeDataQuestion } from './db/ask'
 import { runSelfTest } from './selftest'
 
 const isDev = !app.isPackaged
@@ -93,8 +94,18 @@ function registerIpc() {
     return { ok: true }
   })
 
-  ipcMain.handle('assistant:search', (_e, query: string, assetTag?: string) =>
-    answerGuideQuery(db(), String(query ?? ''), assetTag || undefined)
+  ipcMain.handle('assistant:search', (_e, query: string, assetTag?: string) => {
+    const q = String(query ?? '')
+    const guide = answerGuideQuery(db(), q, assetTag || undefined)
+    // A records question that the data engine can answer should not also dump loosely-matched
+    // guide sections underneath the numbers — that reads as noise, not help.
+    if (looksLikeDataQuestion(q) && askDatabase(db(), q, assetTag || undefined).kind === 'data') {
+      return { ...guide, matches: [] }
+    }
+    return guide
+  })
+  ipcMain.handle('assistant:ask', (_e, query: string, assetTag?: string) =>
+    askDatabase(db(), String(query ?? ''), assetTag || undefined)
   )
   ipcMain.handle('assistant:suggestions', () => GUIDE_SUGGESTIONS)
 

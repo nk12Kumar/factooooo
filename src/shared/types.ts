@@ -60,6 +60,7 @@ export interface FactoooooApi {
   }
   assistant: {
     search: (query: string, assetTag?: string) => Promise<GuideAnswer>
+    ask: (query: string, assetTag?: string) => Promise<AskAnswer>
     suggestions: () => Promise<string[]>
   }
   win: {
@@ -185,4 +186,20 @@ export interface GuideAnswer {
   scope: string | null
   matches: GuideMatch[]
   kind: 'answer' | 'no-match' | 'too-short'
+}
+
+/* ------------------------------------------------------- ask-the-database answers */
+
+export interface AskAnswer {
+  kind: 'data' | 'none'
+  /** headline, e.g. "2 jobs overdue — 5 h of work" */
+  title: string
+  /** one or two sentences of explanation, always including the time basis */
+  summary: string
+  /** human description of the filter applied, shown to the user */
+  filter: string
+  /** the query that produced the numbers, shown so it can be reproduced */
+  sql: string
+  columns: string[]
+  rows: (string | number)[][]
 }
