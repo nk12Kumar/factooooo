@@ -1,4 +1,3 @@
-import { NavLink } from 'react-router-dom'
 import { ChevronsLeft, ChevronsRight, Lock } from 'lucide-react'
 import { PRIMARY, LATER } from '@/lib/modules'
 import { useUi } from '@/store/ui'
@@ -43,30 +42,23 @@ export default function Sidebar() {
       </div>
 
       <nav className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-3">
-        <NavLink
-          to="/"
-          end
+        {/* One workspace, so this is a link-styled button rather than a router link: shipping a
+            routing library for a single route was pure weight in the startup path. */}
+        <button
+          type="button"
+          data-nav-primary="maintenance"
           title={collapsed ? PRIMARY.title : undefined}
-          className={({ isActive }) =>
-            [
-              'group relative flex items-center rounded-md text-[12.5px] font-medium transition-colors',
-              collapsed ? 'h-10 justify-center' : 'h-9 gap-2.5 px-2.5',
-              isActive ? 'bg-teal/10 text-teal-soft' : 'text-ink-dim hover:bg-white/[0.035] hover:text-ink'
-            ].join(' ')
-          }
+          aria-current="page"
+          className={[
+            'group relative flex w-full items-center rounded-md text-[12.5px] font-medium transition-colors',
+            collapsed ? 'h-10 justify-center' : 'h-9 gap-2.5 px-2.5',
+            'bg-teal/10 text-teal-soft'
+          ].join(' ')}
         >
-          {({ isActive }) => (
-            <>
-              <span
-                className={`absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-r bg-teal transition-opacity ${
-                  isActive ? 'opacity-100' : 'opacity-0'
-                }`}
-              />
-              <Primary size={15.5} strokeWidth={1.9} className="shrink-0" />
-              {!collapsed && <span className="truncate">Planned Maintenance</span>}
-            </>
-          )}
-        </NavLink>
+          <span className="absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-r bg-teal" />
+          <Primary size={15.5} strokeWidth={1.9} className="shrink-0" />
+          {!collapsed && <span className="truncate">Planned Maintenance</span>}
+        </button>
 
         <div className="mt-5">
           {!collapsed ? (
