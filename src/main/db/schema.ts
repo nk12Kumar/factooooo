@@ -12,7 +12,7 @@ import type { Db } from './driver'
  * Assets therefore carry runtime hours and a cycle count, which meter-triggered plans measure
  * against. Both are columns on the row, so a usage-based due state is never guessed by the UI.
  */
-export const SCHEMA_VERSION = 4
+export const SCHEMA_VERSION = 5
 
 /**
  * Migration strategy.
@@ -125,6 +125,13 @@ export function migrate(db: Db): void {
     CREATE INDEX IF NOT EXISTS idx_events_plan  ON maintenance_events(plan_id);
     CREATE INDEX IF NOT EXISTS idx_events_at    ON maintenance_events(at);
     CREATE INDEX IF NOT EXISTS idx_meter_asset  ON meter_readings(asset_id, recorded_at);
+
+    -- Small key/value store for the few facts that belong to the installation rather than the plant:
+    -- who is using it, and anything else that must survive a restart.
+    CREATE TABLE IF NOT EXISTS settings (
+      key   TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
   `)
 
   // v1 → v2: usage-based triggers. Guarded by user_version so it runs once per database.

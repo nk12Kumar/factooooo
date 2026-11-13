@@ -52,6 +52,17 @@ export interface FactoooooApi {
     firstPaint: () => Promise<{ ok: boolean }>
     reportError: (message: string) => Promise<{ ok: boolean }>
   }
+  settings: {
+    get: () => Promise<AppSettings>
+    setTechnician: (name: string) => Promise<AppSettings>
+  }
+  data: {
+    backup: () => Promise<FileResult>
+    restore: () => Promise<FileResult>
+  }
+  report: {
+    todaySheet: () => Promise<FileResult>
+  }
   maintenance: {
     summary: () => Promise<MaintenanceSummary>
     schedule: () => Promise<ScheduleRow[]>
@@ -188,6 +199,23 @@ export interface MeterReadingResult {
   /** usage plans that changed due state as a result of the new reading */
   plansAffected: number
   error?: string
+}
+
+/* -------------------------------------------------------------------- settings and data files */
+
+export interface AppSettings {
+  /** the name that signs every completion, deferral, skip and reading */
+  technician: string
+}
+
+export interface FileResult {
+  ok: boolean
+  /** where the file was written, or the copy kept before a restore */
+  path?: string
+  bytes?: number
+  error?: string
+  /** true when the user cancelled the file dialog */
+  cancelled?: boolean
 }
 
 /* -------------------------------------------------------------------- guide assistant */
