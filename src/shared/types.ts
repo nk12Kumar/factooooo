@@ -49,6 +49,7 @@ export interface FactoooooApi {
   system: {
     info: () => Promise<SystemInfo>
     reprobe: () => Promise<SystemInfo>
+    reportError: (message: string) => Promise<{ ok: boolean }>
   }
   maintenance: {
     summary: () => Promise<MaintenanceSummary>

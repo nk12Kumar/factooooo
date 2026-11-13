@@ -126,8 +126,14 @@ export function getSummary(db: Db): MaintenanceSummary {
   const covered = db.prepare('SELECT COUNT(DISTINCT asset_id) AS n FROM pm_plans').get() as { n: number }
 
   const overdue = rows.filter((r) => r.state === 'overdue')
-  const due7 = rows.filter((r) => r.daysUntil >= 0 && r.daysUntil <= 7)
-  const due30 = rows.filter((r) => r.daysUntil >= 0 && r.daysUntil <= 30)
+  // Derived from state, not from the raw date window: a usage plan can be "due soon" with a calendar
+  // date further out, and an overdue plan must never be counted twice as upcoming.
+  const due7 = rows.filter((r) => r.state === 'due-soon')
+  const due30 = rows.filter(
+    (r) =>
+      r.state !== 'overdue' &&
+      (r.trigger === 'meter' ? (r.meterPct ?? 0) <= 0.3 : r.daysUntil <= 30)
+  )
 
   return {
     overdue: overdue.length,
@@ -147,6 +153,18 @@ export function getSummary(db: Db): MaintenanceSummary {
 
 export function getAssets(db: Db): AssetRow[] {
   const today = todayIso()
+  const schedule = getSchedule(db)
+
+  // Asset state is derived from its plans, not from the earliest calendar date: an asset whose only
+  // outstanding work is a usage-based plan past its threshold is genuinely overdue, and showing "ok"
+  // because no date has slipped would contradict the schedule view.
+  const plansByAsset = new Map<string, ScheduleRow[]>()
+  for (const plan of schedule) {
+    const list = plansByAsset.get(plan.assetTag) ?? []
+    list.push(plan)
+    plansByAsset.set(plan.assetTag, list)
+  }
+
   const rows = db
     .prepare(
       `SELECT a.id, a.tag, a.name, a.line, a.criticality, a.commissioned,
@@ -174,7 +192,18 @@ export function getAssets(db: Db): AssetRow[] {
   }[]
 
   return rows.map((r) => {
+    const plans = plansByAsset.get(r.tag) ?? []
     const daysUntil = r.next_due ? daysBetween(today, r.next_due) : null
+
+    const state: AssetRow['state'] =
+      plans.some((p) => p.state === 'overdue')
+        ? 'overdue'
+        : plans.some((p) => p.state === 'due-soon')
+          ? 'due-soon'
+          : plans.length === 0
+            ? 'unscheduled'
+            : 'ok'
+
     return {
       id: r.id,
       tag: r.tag,
@@ -188,7 +217,7 @@ export function getAssets(db: Db): AssetRow[] {
       nextDue: r.next_due,
       lastDone: r.last_done,
       daysUntil,
-      state: daysUntil === null ? 'unscheduled' : daysUntil < 0 ? 'overdue' : daysUntil <= 7 ? 'due-soon' : 'ok'
+      state
     }
   })
 }

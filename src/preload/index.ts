@@ -4,7 +4,8 @@ import type { FactoooooApi } from '../shared/types'
 const api: FactoooooApi = {
   system: {
     info: () => ipcRenderer.invoke('system:info'),
-    reprobe: () => ipcRenderer.invoke('system:reprobe')
+    reprobe: () => ipcRenderer.invoke('system:reprobe'),
+    reportError: (message: string) => ipcRenderer.invoke('system:report-error', message)
   },
   maintenance: {
     summary: () => ipcRenderer.invoke('maintenance:summary'),
