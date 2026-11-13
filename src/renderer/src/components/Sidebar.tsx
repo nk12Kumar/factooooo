@@ -1,4 +1,4 @@
-import { ChevronsLeft, ChevronsRight, Lock } from 'lucide-react'
+import { ChevronsLeft, ChevronsRight, LayoutDashboard, Lock } from 'lucide-react'
 import { PRIMARY, LATER } from '@/lib/modules'
 import { useUi } from '@/store/ui'
 
@@ -27,10 +27,26 @@ function Logo({ collapsed }: { collapsed: boolean }) {
   )
 }
 
-export default function Sidebar() {
+export type View = 'dashboard' | 'legacy'
+
+export default function Sidebar({ view, onView }: { view: View; onView: (next: View) => void }) {
   const collapsed = useUi((s) => s.sidebarCollapsed)
   const toggle = useUi((s) => s.toggleSidebar)
   const Primary = PRIMARY.icon
+
+  const upcoming: { id: string; label: string }[] = [
+    { id: 'tasks', label: 'Tasks' },
+    { id: 'calendar', label: 'Calendar' },
+    { id: 'reports', label: 'Reports' },
+    { id: 'settings', label: 'Settings' }
+  ]
+
+  const item = (active: boolean, collapsedItem: boolean) =>
+    [
+      'group relative flex w-full items-center rounded-md text-[12.5px] font-medium transition-colors',
+      collapsedItem ? 'h-10 justify-center' : 'h-9 gap-2.5 px-2.5',
+      active ? 'bg-teal/10 text-teal-soft' : 'text-ink-dim hover:bg-white/[0.035] hover:text-ink'
+    ].join(' ')
 
   return (
     <aside
@@ -42,17 +58,64 @@ export default function Sidebar() {
       </div>
 
       <nav className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-3">
-        {/* One workspace, so this is a link-styled button rather than a router link: shipping a
-            routing library for a single route was pure weight in the startup path. */}
+        <button
+          type="button"
+          data-nav-dashboard="true"
+          aria-current={view === 'dashboard' ? 'page' : undefined}
+          onClick={() => onView('dashboard')}
+          title={collapsed ? 'Dashboard' : undefined}
+          className={item(view === 'dashboard', collapsed)}
+        >
+          {view === 'dashboard' && (
+            <span className="absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-r bg-teal" />
+          )}
+          <LayoutDashboard size={15} strokeWidth={1.9} className="shrink-0" />
+          {!collapsed && <span className="truncate">Dashboard</span>}
+        </button>
+
+        <ul className="mt-0.5 space-y-0.5">
+          {upcoming.map((entry) => (
+            <li key={entry.id}>
+              <div
+                data-nav-soon={entry.id}
+                aria-disabled="true"
+                title={`${entry.label} — arriving in the next stage`}
+                className={[
+                  'flex cursor-not-allowed select-none items-center rounded-md text-[12.5px] text-ink-mute/45',
+                  collapsed ? 'h-9 justify-center' : 'h-9 gap-2.5 px-2.5'
+                ].join(' ')}
+              >
+                <span className="h-1 w-1 shrink-0 rounded-full bg-current opacity-60" aria-hidden="true" />
+                {!collapsed && <span className="truncate">{entry.label}</span>}
+                {!collapsed && (
+                  <span className="ml-auto shrink-0 rounded border border-line/70 px-1 text-[8px] tracking-wide text-ink-mute/50">
+                    SOON
+                  </span>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+
+        <div className="mt-4 px-2.5 pb-1.5">
+          {!collapsed ? (
+            <span className="eyebrow">Classic workspace</span>
+          ) : (
+            <div className="mx-auto h-px w-6 bg-line" />
+          )}
+        </div>
+
+        {/* The previous planned-maintenance workspace stays reachable while its screens are replaced. */}
         <button
           type="button"
           data-nav-primary="maintenance"
+          onClick={() => onView('legacy')}
           title={collapsed ? PRIMARY.title : undefined}
-          aria-current="page"
+          aria-current={view === 'legacy' ? 'page' : undefined}
           className={[
             'group relative flex w-full items-center rounded-md text-[12.5px] font-medium transition-colors',
             collapsed ? 'h-10 justify-center' : 'h-9 gap-2.5 px-2.5',
-            'bg-teal/10 text-teal-soft'
+            view === 'legacy' ? 'bg-teal/10 text-teal-soft' : 'text-ink-dim hover:bg-white/[0.035] hover:text-ink'
           ].join(' ')}
         >
           <span className="absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-r bg-teal" />

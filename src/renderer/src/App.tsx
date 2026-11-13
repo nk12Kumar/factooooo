@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect } from 'react'
-import Sidebar from '@/components/Sidebar'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import Sidebar, { type View } from '@/components/Sidebar'
 import TitleBar from '@/components/TitleBar'
 import StatusStrip from '@/components/StatusStrip'
 import ErrorBoundary from '@/components/ErrorBoundary'
 import Maintenance from '@/pages/Maintenance'
+import Dashboard from '@/pages/Dashboard'
 import { useSystemInfo } from '@/hooks/useSystemInfo'
 import { useUi } from '@/store/ui'
 
@@ -13,6 +14,7 @@ const GuidePalette = lazy(() => import('@/components/GuidePalette'))
 
 export default function App() {
   const { info } = useSystemInfo()
+  const [view, setView] = useState<View>('dashboard')
   const openPalette = useUi((s) => s.openPalette)
   const paletteOpen = useUi((s) => s.paletteOpen)
   const closePalette = useUi((s) => s.closePalette)
@@ -35,9 +37,11 @@ export default function App() {
       <div className="flex h-screen flex-col overflow-hidden">
         <TitleBar />
         <div className="flex min-h-0 flex-1">
-          <Sidebar />
-          <main className="min-w-0 flex-1 overflow-y-auto">
-            <Maintenance />
+          <Sidebar view={view} onView={setView} />
+          <main
+            className={`min-w-0 flex-1 overflow-y-auto ${view === 'dashboard' ? 'bg-slate-50' : 'bg-void'}`}
+          >
+            {view === 'dashboard' ? <Dashboard /> : <Maintenance />}
           </main>
         </div>
         <StatusStrip info={info} />

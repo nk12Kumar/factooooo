@@ -45,6 +45,11 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   const hasSidebar = await js(`!!document.querySelector('aside')`)
   checks.push({ name: 'renderer mounted', ok: hasSidebar === true, detail: `title="${title}"` })
 
+  // The app opens on the new dashboard. The workspace checks below belong to the classic view, so
+  // switch to it first; the dashboard gets its own checks at the end.
+  await js(`document.querySelector('[data-nav-primary]')?.click()`)
+  await wait(700)
+
   // 2. Focused navigation: one active workspace, eleven correctly disabled entries
   const activeNav = await js(`document.querySelectorAll('aside [data-nav-primary]').length`)
   const laterEntries = await js(`document.querySelectorAll('[data-module-later]').length`)
@@ -508,6 +513,42 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
     detail: `toast "${meterToast.replace(/\s+/g, ' ').slice(0, 46)}"`
   })
   await shot('05-meter-reading')
+
+  // 11. The new dashboard: the figures the supervisor opens the app for
+  await js(`document.querySelector('[data-nav-dashboard]')?.click()`)
+  await wait(900)
+  const board = await js(`({
+    shown: !!document.querySelector('[data-testid="dashboard"]'),
+    heading: document.querySelector('[data-testid="dashboard"] h1')?.textContent ?? '',
+    text: (document.querySelector('[data-testid="dashboard"]')?.textContent ?? '').replace(/\s+/g, ' ').slice(0, 400),
+    recent: document.querySelectorAll('[data-testid="recent-row"]').length,
+    bar: document.querySelector('[data-testid="completion-bar"]')?.style.width ?? ''
+  })`)
+  const stats = await js(`(async () => {
+    const d = await window.factooooo.tasks.dashboard()
+    return { total: d.total, completed: d.completed, overdue: d.overdue, pct: d.completionPct }
+  })()`)
+  checks.push({
+    name: 'dashboard renders the plant overview',
+    ok: board?.shown === true && board?.heading === 'Dashboard',
+    detail: `heading "${board?.heading}"`
+  })
+  checks.push({
+    name: 'dashboard shows sample data labelled as such',
+    ok: /SAMPLE DATA/.test(String(board?.text)),
+    detail: 'provenance badge visible'
+  })
+  checks.push({
+    name: 'dashboard lists recent maintenance activity',
+    ok: Number(board?.recent) > 0,
+    detail: `${board?.recent} recent rows`
+  })
+  checks.push({
+    name: 'dashboard completion matches the stored tasks',
+    ok: stats?.total > 0 && String(board?.text).includes(`${stats?.pct}%`),
+    detail: `${stats?.completed} of ${stats?.total} completed (${stats?.pct}%), overdue ${stats?.overdue}`
+  })
+  await shot('11-dashboard')
 
   // 9. Window control IPC round-trip
   const maxState = await js(`window.factooooo.win.isMaximized()`)
