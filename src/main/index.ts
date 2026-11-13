@@ -1,13 +1,13 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { probeSqlite, type SqliteProbe } from './db/probe'
 import { getDb } from './db/database'
-import { getSummary, getSchedule, getAssets, getHistory, completePlan } from './db/maintenance'
+import { getSummary, getSchedule, getAssets, getHistory, completePlan, getToday, deferPlan, skipPlan, recordMeterReading } from './db/maintenance'
 import { resetDemoData } from './db/seed'
 import { answerGuideQuery, GUIDE_SUGGESTIONS } from './db/guides'
 import { askDatabase, looksLikeDataQuestion } from './db/ask'
-import { intArg, optionalStringArg, queryArg, stringArg } from './ipc/validate'
+import { intArg, optionalNumberArg, optionalStringArg, queryArg, reasonArg, stringArg } from './ipc/validate'
 import { initLog, logEvent } from './lib/log'
 import { runSelfTest } from './selftest'
 
@@ -23,8 +23,19 @@ const shotPath = shotArg ? shotArg.split('=')[1] : null
 const selfTestArg = process.argv.find((a) => a.startsWith('--selftest='))
 const selfTestDir = selfTestArg ? selfTestArg.split('=')[1] : null
 const testMode = Boolean(shotPath || selfTestDir)
+const timingMode = process.argv.includes('--timing')
 
-const gotLock = testMode ? true : app.requestSingleInstanceLock()
+// Startup is measured rather than guessed: every phase records its offset from process start, and a
+// `--timing` run prints the breakdown and exits so a regression shows up as a number.
+const bootT0 = performance.now()
+const bootTimings: Record<string, number> = {}
+const sinceBoot = () => Math.round(performance.now() - bootT0)
+
+// Windows spends time deciding whether an occluded window needs painting; this app is opened to be
+// looked at, so that check is pure startup cost.
+if (process.platform === 'win32') app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+
+const gotLock = testMode || timingMode ? true : app.requestSingleInstanceLock()
 
 function hardExit(code: number) {
   app.exit(code)
@@ -36,7 +47,23 @@ let mainWindow: BrowserWindow | null = null
 let sqliteProbe: SqliteProbe = { available: false, error: 'not probed yet' }
 const bootedAt = new Date().toISOString()
 
+let cachedDataDir: string | null = null
+
 function dataDir(): string {
+  if (cachedDataDir) return cachedDataDir
+
+  // Automated runs get a throwaway database. A self-test that writes completions, deferrals and
+  // meter readings into the user's real database is a test that destroys their records — and every
+  // run must also start from the same seeded plant, or the checks depend on what ran before.
+  if (testMode) {
+    const base = selfTestDir ?? join(app.getAppPath(), '.screenshot-data')
+    const dir = join(base, 'test-data')
+    rmSync(dir, { recursive: true, force: true })
+    mkdirSync(dir, { recursive: true })
+    cachedDataDir = dir
+    return dir
+  }
+
   // Dev: <project>/data
   // Installed: %APPDATA%/Factooooo/data
   // Portable exe: a Factooooo-Data folder beside the .exe, so a USB stick carries its own data
@@ -47,6 +74,7 @@ function dataDir(): string {
       ? join(portableDir, 'Factooooo-Data')
       : join(app.getPath('userData'), 'data')
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+  cachedDataDir = dir
   return dir
 }
 
@@ -95,6 +123,24 @@ function registerIpc() {
   ipcMain.handle('maintenance:complete', (_e, planId: number) =>
     completePlan(db(), intArg(planId, 'planId', { min: 1 }), 'Operator')
   )
+  ipcMain.handle('maintenance:today', (_e, horizonDays?: number) =>
+    getToday(db(), horizonDays === undefined ? 7 : intArg(horizonDays, 'horizonDays', { min: 1, max: 90 }))
+  )
+  ipcMain.handle('maintenance:defer', (_e, planId: number, days: number, reason: string) =>
+    deferPlan(db(), intArg(planId, 'planId', { min: 1 }), intArg(days, 'days', { min: 1, max: 365 }), reasonArg(reason), 'Operator')
+  )
+  ipcMain.handle('maintenance:skip', (_e, planId: number, reason: string) =>
+    skipPlan(db(), intArg(planId, 'planId', { min: 1 }), reasonArg(reason), 'Operator')
+  )
+  ipcMain.handle('maintenance:meter', (_e, assetId: number, hours: number | null, cycles: number | null) =>
+    recordMeterReading(
+      db(),
+      intArg(assetId, 'assetId', { min: 1 }),
+      optionalNumberArg(hours, 'hours', 1_000_000),
+      optionalNumberArg(cycles, 'cycles', 1_000_000_000),
+      'Operator'
+    )
+  )
   ipcMain.handle('maintenance:reset-demo', () => {
     resetDemoData(db())
     return { ok: true }
@@ -117,6 +163,16 @@ function registerIpc() {
   ipcMain.handle('assistant:suggestions', () => GUIDE_SUGGESTIONS)
 
   ipcMain.handle('system:info', () => systemInfo())
+  ipcMain.handle('system:first-paint', () => {
+    bootTimings['renderer-first-paint'] = sinceBoot()
+    logEvent('info', 'workspace painted', { ...bootTimings })
+    if (timingMode) {
+      console.log(`[timing] ${JSON.stringify(bootTimings)}`)
+      app.exit(0)
+      setTimeout(() => process.exit(0), 800)
+    }
+    return { ok: true }
+  })
   ipcMain.handle('system:report-error', (_e, message: string) => {
     logEvent('error', 'renderer error reported', { detail: stringArg(message, 'message', 4000) })
     return { ok: true }
@@ -154,7 +210,10 @@ function createWindow() {
     }
   })
 
-  mainWindow.once('ready-to-show', () => mainWindow?.show())
+  mainWindow.once('ready-to-show', () => {
+    bootTimings['window-ready'] = sinceBoot()
+    mainWindow?.show()
+  })
 
   mainWindow.on('maximize', () => mainWindow?.webContents.send('window:state', true))
   mainWindow.on('unmaximize', () => mainWindow?.webContents.send('window:state', false))
@@ -214,8 +273,15 @@ if (!gotLock) {
   })
 
   app.whenReady().then(() => {
+    bootTimings['app-ready'] = sinceBoot()
     const dir = dataDir()
     const logFile = initLog(dir)
+    registerIpc()
+    // The window is created before the database is touched, so the renderer can start painting while
+    // this process opens SQLite and seeds it.
+    createWindow()
+    bootTimings['window-created'] = sinceBoot()
+
     logEvent('info', 'application starting', {
       version: app.getVersion(),
       packaged: app.isPackaged,
@@ -224,9 +290,8 @@ if (!gotLock) {
       portable: Boolean(process.env['PORTABLE_EXECUTABLE_DIR'])
     })
     sqliteProbe = probeSqlite(dir)
+    bootTimings['db-probe'] = sinceBoot()
     if (!sqliteProbe.available) logEvent('error', 'sqlite probe failed', { error: sqliteProbe.error })
-    registerIpc()
-    createWindow()
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
