@@ -17,6 +17,18 @@ import { buildTodaySheet } from './reports/today-sheet'
 import { buildLabelSheet } from './reports/labels'
 import { isOwnPhoto, photosDir, storePhoto } from './lib/photos'
 import { listParts, partsForPlan } from './db/parts'
+import {
+  dashboard,
+  deleteTask,
+  getTask,
+  listCategories,
+  listMachines,
+  listTasks,
+  listTechnicians,
+  saveTask,
+  statusByMachine,
+  type TaskFilter
+} from './db/tasks'
 
 const isDev = !app.isPackaged
 
@@ -312,6 +324,49 @@ function registerIpc() {
       currentTechnician(db())
     )
   })
+
+  /* ------------------------------------------------------- work orders */
+
+  ipcMain.handle('tasks:dashboard', () => dashboard(db()))
+  ipcMain.handle('tasks:list', (_e, filter?: unknown) => {
+    const raw = (filter ?? {}) as Record<string, unknown>
+    const clean: TaskFilter = {
+      status: optionalStringArg(raw.status, 'status', 20),
+      technicianId: raw.technicianId === undefined || raw.technicianId === null ? null : intArg(raw.technicianId, 'technicianId', { min: 1 }),
+      machineId: raw.machineId === undefined || raw.machineId === null ? null : intArg(raw.machineId, 'machineId', { min: 1 }),
+      from: optionalStringArg(raw.from, 'from', 10),
+      to: optionalStringArg(raw.to, 'to', 10),
+      query: optionalStringArg(raw.query, 'query', 80)
+    }
+    return listTasks(db(), clean)
+  })
+  ipcMain.handle('tasks:get', (_e, id: number) => getTask(db(), intArg(id, 'id', { min: 1 })))
+  ipcMain.handle('tasks:save', (_e, input: unknown) => {
+    const raw = (input ?? {}) as Record<string, unknown>
+    return saveTask(db(), {
+      id: raw.id === undefined || raw.id === null ? undefined : intArg(raw.id, 'id', { min: 1 }),
+      machineId: intArg(raw.machineId, 'machineId', { min: 1 }),
+      categoryId: raw.categoryId === undefined || raw.categoryId === null ? null : intArg(raw.categoryId, 'categoryId', { min: 1 }),
+      technicianId:
+        raw.technicianId === undefined || raw.technicianId === null ? null : intArg(raw.technicianId, 'technicianId', { min: 1 }),
+      title: stringArg(raw.title, 'title', 160),
+      description: optionalStringArg(raw.description, 'description', 2000),
+      plannedStart: stringArg(raw.plannedStart, 'plannedStart', 10),
+      plannedEnd: stringArg(raw.plannedEnd, 'plannedEnd', 10),
+      actualStart: optionalStringArg(raw.actualStart, 'actualStart', 10),
+      actualEnd: optionalStringArg(raw.actualEnd, 'actualEnd', 10),
+      priority: stringArg(raw.priority, 'priority', 10) as never,
+      status: stringArg(raw.status, 'status', 20) as never,
+      progress: Number(raw.progress ?? 0),
+      remarks: optionalStringArg(raw.remarks, 'remarks', 1000),
+      delayReason: optionalStringArg(raw.delayReason, 'delayReason', 500)
+    })
+  })
+  ipcMain.handle('tasks:remove', (_e, id: number) => deleteTask(db(), intArg(id, 'id', { min: 1 })))
+  ipcMain.handle('tasks:machines', () => listMachines(db()))
+  ipcMain.handle('tasks:technicians', () => listTechnicians(db()))
+  ipcMain.handle('tasks:categories', () => listCategories(db()))
+  ipcMain.handle('tasks:by-machine', () => statusByMachine(db()))
 
   ipcMain.handle('parts:list', () => listParts(db()))
   ipcMain.handle('maintenance:plan-parts', (_e, planId: number) =>

@@ -67,6 +67,17 @@ export interface FactoooooApi {
   parts: {
     list: () => Promise<PartRow[]>
   }
+  tasks: {
+    dashboard: () => Promise<DashboardData>
+    list: (filter?: unknown) => Promise<TaskRow[]>
+    get: (id: number) => Promise<TaskRow | null>
+    save: (input: TaskInput) => Promise<{ ok: boolean; task?: TaskRow; error?: string }>
+    remove: (id: number) => Promise<{ ok: boolean; error?: string }>
+    machines: () => Promise<Machine[]>
+    technicians: () => Promise<Technician[]>
+    categories: () => Promise<Category[]>
+    byMachine: () => Promise<{ code: string; name: string; total: number; completed: number; overdue: number }[]>
+  }
   photos: {
     pick: () => Promise<FileResult>
     open: (path: string) => Promise<{ ok: boolean; error?: string }>
@@ -189,6 +200,92 @@ export interface HistoryRow {
   photoPath: string | null
   /** the technician's own words, if they left any */
   note: string | null
+}
+
+/* -------------------------------------------------------------------- work orders */
+
+export type TaskStatus = 'not_started' | 'in_progress' | 'completed' | 'delayed'
+export type TaskPriority = 'low' | 'medium' | 'high'
+
+export interface Machine {
+  id: number
+  code: string
+  name: string
+  line: string
+  location: string | null
+  criticality: string
+}
+
+export interface Technician {
+  id: number
+  name: string
+  role: 'supervisor' | 'technician'
+  active: boolean
+}
+
+export interface Category {
+  id: number
+  name: string
+  colour: string
+}
+
+export interface TaskRow {
+  id: number
+  machineId: number
+  machineCode: string
+  machineName: string
+  line: string
+  categoryId: number | null
+  categoryName: string | null
+  categoryColour: string | null
+  technicianId: number | null
+  technicianName: string | null
+  title: string
+  description: string | null
+  plannedStart: string
+  plannedEnd: string
+  actualStart: string | null
+  actualEnd: string | null
+  priority: TaskPriority
+  status: TaskStatus
+  progress: number
+  remarks: string | null
+  delayReason: string | null
+  updatedAt: string
+  /** derived: planned finish has passed and the task is not completed */
+  overdue: boolean
+}
+
+export interface TaskInput {
+  id?: number
+  machineId: number
+  categoryId?: number | null
+  technicianId?: number | null
+  title: string
+  description?: string | null
+  plannedStart: string
+  plannedEnd: string
+  actualStart?: string | null
+  actualEnd?: string | null
+  priority: TaskPriority
+  status: TaskStatus
+  progress: number
+  remarks?: string | null
+  delayReason?: string | null
+}
+
+export interface DashboardData {
+  total: number
+  notStarted: number
+  inProgress: number
+  completed: number
+  delayed: number
+  overdue: number
+  completionPct: number
+  dueThisWeek: number
+  machines: number
+  technicians: number
+  recent: TaskRow[]
 }
 
 /* -------------------------------------------------------------------- spares */

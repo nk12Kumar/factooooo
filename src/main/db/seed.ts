@@ -10,6 +10,44 @@ import { DEFER_REASONS, SKIP_REASONS } from '../../shared/reasons'
  * in the UI. Every row is written with source='sim'.
  */
 
+const MACHINES = [
+  { code: 'MC-01', name: 'CNC lathe', line: 'Line A', location: 'Bay 1', criticality: 'high' },
+  { code: 'MC-02', name: 'Vertical machining centre', line: 'Line A', location: 'Bay 2', criticality: 'high' },
+  { code: 'MC-03', name: 'Hydraulic press 400 t', line: 'Line B', location: 'Bay 4', criticality: 'critical' },
+  { code: 'MC-04', name: 'Screw compressor', line: 'Utilities', location: 'Plant room', criticality: 'critical' },
+  { code: 'MC-05', name: 'Assembly conveyor', line: 'Line C', location: 'Bay 6', criticality: 'medium' },
+  { code: 'MC-06', name: 'Packaging line', line: 'Line C', location: 'Bay 7', criticality: 'low' }
+]
+
+const PEOPLE = [
+  { name: 'Anita Sharma', role: 'supervisor' },
+  { name: 'Ravi Kumar', role: 'technician' },
+  { name: 'Sunil Patel', role: 'technician' },
+  { name: 'Maya Iyer', role: 'technician' },
+  { name: 'Neeraj', role: 'technician' }
+]
+
+const CATEGORIES = [
+  { name: 'Preventive', colour: '#0ea5e9' },
+  { name: 'Corrective', colour: '#ef4444' },
+  { name: 'Inspection', colour: '#8b5cf6' },
+  { name: 'Lubrication', colour: '#f59e0b' },
+  { name: 'Calibration', colour: '#10b981' }
+]
+
+const TASK_TEMPLATES: { title: string; category: string; description: string }[] = [
+  { title: 'Monthly lubrication route', category: 'Lubrication', description: 'Grease all nipples, check oil levels, top up where needed.' },
+  { title: 'Replace intake filter', category: 'Preventive', description: 'Swap the intake filter element and record the machine hours.' },
+  { title: 'Inspect drive belts', category: 'Inspection', description: 'Check tension and wear on all drive belts.' },
+  { title: 'Calibrate pressure sensor', category: 'Calibration', description: 'Calibrate against the reference gauge, log before and after.' },
+  { title: 'Repair hydraulic leak', category: 'Corrective', description: 'Trace the leak, replace the seal, test under pressure.' },
+  { title: 'Check spindle runout', category: 'Inspection', description: 'Measure runout with a dial gauge, record the reading.' },
+  { title: 'Clean chip conveyor', category: 'Preventive', description: 'Clear swarf, check the belt and the drive.' },
+  { title: 'Replace bearing set', category: 'Corrective', description: 'Replace the bearing set and re-grease.' },
+  { title: 'Annual safety inspection', category: 'Inspection', description: 'Guards, interlocks, emergency stops, documentation.' },
+  { title: 'Grease ram guides', category: 'Lubrication', description: 'Grease the ram guides and check for scoring.' }
+]
+
 const PARTS = [
   { code: 'FILT-100', name: 'Intake filter element', unit: 'pcs', onHand: 4, minQty: 2, location: 'Store A · shelf 1' },
   { code: 'FILT-220', name: 'Hydraulic return filter', unit: 'pcs', onHand: 1, minQty: 2, location: 'Store A · shelf 1' },
@@ -140,7 +178,7 @@ export function seedDemoData(db: Db): void {
   db.exec('BEGIN')
   try {
     db.exec(
-      'DELETE FROM part_usage; DELETE FROM plan_parts; DELETE FROM parts; DELETE FROM maintenance_events; DELETE FROM meter_readings; DELETE FROM maintenance_history; DELETE FROM pm_plans; DELETE FROM assets;'
+      'DELETE FROM part_usage; DELETE FROM plan_parts; DELETE FROM parts; DELETE FROM maintenance_events; DELETE FROM meter_readings; DELETE FROM maintenance_history; DELETE FROM pm_plans; DELETE FROM assets; DELETE FROM tasks; DELETE FROM machines; DELETE FROM technicians; DELETE FROM categories;'
     )
 
     const insertAsset = db.prepare(
@@ -259,6 +297,100 @@ export function seedDemoData(db: Db): void {
       }
     }
 
+    // ---------------------------------------------------------------- work orders
+    const insertMachine = db.prepare(
+      'INSERT INTO machines (code, name, line, location, criticality, source) VALUES (?, ?, ?, ?, ?, ?)'
+    )
+    const machineIds: number[] = []
+    for (const m of MACHINES) {
+      const res = insertMachine.run(m.code, m.name, m.line, m.location, m.criticality, 'sim')
+      machineIds.push(Number(res.lastInsertRowid))
+    }
+
+    const insertPerson = db.prepare('INSERT INTO technicians (name, role, active, source) VALUES (?, ?, 1, ?)')
+    const personIds: { id: number; role: string }[] = []
+    for (const person of PEOPLE) {
+      const res = insertPerson.run(person.name, person.role, 'sim')
+      personIds.push({ id: Number(res.lastInsertRowid), role: person.role })
+    }
+    const technicianIds = personIds.filter((p) => p.role === 'technician').map((p) => p.id)
+
+    const insertCategory = db.prepare('INSERT INTO categories (name, colour, source) VALUES (?, ?, ?)')
+    const categoryIds = new Map<string, number>()
+    for (const category of CATEGORIES) {
+      const res = insertCategory.run(category.name, category.colour, 'sim')
+      categoryIds.set(category.name, Number(res.lastInsertRowid))
+    }
+
+    const insertTask = db.prepare(
+      `INSERT INTO tasks (machine_id, category_id, technician_id, title, description, planned_start,
+        planned_end, actual_start, actual_end, priority, status, progress, remarks, delay_reason,
+        created_at, updated_at, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sim')`
+    )
+
+    // Twenty-four jobs spread across the last six weeks and the next three, with a believable mix of
+    // finished, running, waiting and delayed work. Fixed PRNG, so every install shows the same plant.
+    for (let i = 0; i < 24; i++) {
+      const template = TASK_TEMPLATES[i % TASK_TEMPLATES.length]
+      const machineId = machineIds[i % machineIds.length]
+      const technicianId = technicianIds[i % technicianIds.length]
+      const offset = -42 + i * 3
+      const start = addDays(today, offset)
+      const end = addDays(start, 1 + Math.floor(rnd() * 3))
+
+      let status: 'not_started' | 'in_progress' | 'completed' | 'delayed' = 'not_started'
+      let progress = 0
+      let actualStart: string | null = null
+      let actualEnd: string | null = null
+      let delayReason: string | null = null
+      const remarks: string | null = null
+
+      if (end < today) {
+        // Past its planned finish: mostly done, a few still open (which is what makes them overdue).
+        const roll = rnd()
+        if (roll < 0.68) {
+          status = 'completed'
+          progress = 100
+          actualStart = start
+          actualEnd = addDays(end, rnd() < 0.2 ? 1 : 0)
+        } else if (roll < 0.88) {
+          status = 'delayed'
+          progress = 30 + Math.floor(rnd() * 40)
+          actualStart = start
+          delayReason = ['Waiting for spare part', 'Machine kept in production', 'Access blocked by other work'][
+            Math.floor(rnd() * 3)
+          ]
+        } else {
+          status = 'not_started'
+        }
+      } else if (start <= today && end >= today) {
+        status = 'in_progress'
+        progress = 20 + Math.floor(rnd() * 60)
+        actualStart = start
+      }
+
+      const priority = rnd() < 0.25 ? 'high' : rnd() < 0.6 ? 'medium' : 'low'
+      insertTask.run(
+        machineId,
+        categoryIds.get(template.category) ?? null,
+        technicianId,
+        template.title,
+        template.description,
+        start,
+        end,
+        actualStart,
+        actualEnd,
+        priority,
+        status,
+        progress,
+        remarks,
+        delayReason,
+        `${start}T08:00:00.000Z`,
+        `${addDays(start, Math.floor(rnd() * 3))}T${String(8 + Math.floor(rnd() * 8)).padStart(2, '0')}:30:00.000Z`
+      )
+    }
+
     db.exec('COMMIT')
   } catch (err) {
     db.exec('ROLLBACK')
@@ -268,7 +400,7 @@ export function seedDemoData(db: Db): void {
 
 export function resetDemoData(db: Db): void {
   db.exec(
-    'DELETE FROM part_usage; DELETE FROM plan_parts; DELETE FROM parts; DELETE FROM maintenance_events; DELETE FROM meter_readings; DELETE FROM maintenance_history; DELETE FROM pm_plans; DELETE FROM assets;'
+    'DELETE FROM part_usage; DELETE FROM plan_parts; DELETE FROM parts; DELETE FROM maintenance_events; DELETE FROM meter_readings; DELETE FROM maintenance_history; DELETE FROM pm_plans; DELETE FROM assets; DELETE FROM tasks; DELETE FROM machines; DELETE FROM technicians; DELETE FROM categories;'
   )
   seedDemoData(db)
 }
