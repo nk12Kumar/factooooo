@@ -803,6 +803,19 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   })
   await shot('15b-task-parts')
 
+  // 15c. A work order printed to a real file
+  const workOrder = await js(`(async () => {
+    const dir = ${JSON.stringify(outDir)}
+    const tasks = await window.factooooo.tasks.list({})
+    const res = await window.factooooo.report.workOrder(tasks[0].id, dir + '/qa-work-order.pdf')
+    return { ok: res.ok, bytes: res.bytes ?? 0, error: res.error ?? null }
+  })()`)
+  checks.push({
+    name: 'a work order prints to a real PDF',
+    ok: workOrder?.ok === true && Number(workOrder?.bytes) > 3000,
+    detail: workOrder?.ok ? `${Math.round(Number(workOrder.bytes) / 1024)} kB` : `failed: ${workOrder?.error}`
+  })
+
   // 16. Roles: a technician gets a narrower app than a supervisor
   const people = await js(`window.factooooo.tasks.technicians()`)
   const supervisor = (people as { id: number; name: string; role: string }[]).find((p) => p.role === 'supervisor')!

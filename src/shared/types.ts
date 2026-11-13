@@ -66,6 +66,7 @@ export interface FactoooooApi {
     labels: () => Promise<FileResult>
     month: (year: number, month: number) => Promise<MonthlyReport>
     export: (kind: 'pdf' | 'excel', targetPath?: string) => Promise<FileResult>
+    workOrder: (taskId: number, targetPath?: string) => Promise<FileResult>
   }
   parts: {
     list: () => Promise<PartRow[]>
