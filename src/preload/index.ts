@@ -10,7 +10,8 @@ const api: FactoooooApi = {
   },
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),
-    setTechnician: (name: string) => ipcRenderer.invoke('settings:set-technician', name)
+    setTechnician: (name: string) => ipcRenderer.invoke('settings:set-technician', name),
+    setUser: (id: number) => ipcRenderer.invoke('settings:set-user', id)
   },
   data: {
     backup: () => ipcRenderer.invoke('data:backup'),

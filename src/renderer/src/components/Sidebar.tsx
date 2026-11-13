@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import {
   BarChart3,
   CalendarDays,
@@ -9,6 +10,7 @@ import {
   Lock
 } from 'lucide-react'
 import { PRIMARY, LATER } from '@/lib/modules'
+import type { CurrentUser } from '@shared/types'
 import { useUi } from '@/store/ui'
 
 function Logo({ collapsed }: { collapsed: boolean }) {
@@ -38,8 +40,30 @@ function Logo({ collapsed }: { collapsed: boolean }) {
 
 export type View = 'dashboard' | 'tasks' | 'calendar' | 'reports' | 'settings' | 'legacy'
 
-export default function Sidebar({ view, onView }: { view: View; onView: (next: View) => void }) {
+export default function Sidebar({
+  view,
+  onView,
+  user,
+  onUser
+}: {
+  view: View
+  onView: (next: View) => void
+  user: CurrentUser | null
+  onUser: (next: CurrentUser | null) => void
+}) {
   const collapsed = useUi((s) => s.sidebarCollapsed)
+  // A technician keeps the dashboard, their tasks and the calendar; the plant-wide reporting and the
+  // lists behind it are the supervisor's job.
+  const isTechnician = user?.role === 'technician'
+  const people = useRef<CurrentUser[]>([])
+  const [loaded, setLoaded] = useState(false)
+  useEffect(() => {
+    if (loaded) return
+    void window.factooooo.tasks.technicians().then((list) => {
+      people.current = list.filter((p) => p.active)
+      setLoaded(true)
+    })
+  }, [loaded])
   const toggle = useUi((s) => s.toggleSidebar)
   const Primary = PRIMARY.icon
 
@@ -107,6 +131,7 @@ export default function Sidebar({ view, onView }: { view: View; onView: (next: V
           {!collapsed && <span className="truncate">Calendar</span>}
         </button>
 
+        {!isTechnician && (
         <button
           type="button"
           data-nav-reports="true"
@@ -121,7 +146,9 @@ export default function Sidebar({ view, onView }: { view: View; onView: (next: V
           <BarChart3 size={15} strokeWidth={1.9} className="shrink-0" />
           {!collapsed && <span className="truncate">Reports</span>}
         </button>
+        )}
 
+        {!isTechnician && (
         <button
           type="button"
           data-nav-settings="true"
@@ -136,6 +163,7 @@ export default function Sidebar({ view, onView }: { view: View; onView: (next: V
           <SettingsIcon size={15} strokeWidth={1.9} className="shrink-0" />
           {!collapsed && <span className="truncate">Settings</span>}
         </button>
+        )}
 
         <ul className="mt-0.5 space-y-0.5">
           {upcoming.map((entry) => (
@@ -227,6 +255,26 @@ export default function Sidebar({ view, onView }: { view: View; onView: (next: V
       </nav>
 
       <div className="border-t border-line/70 p-2">
+        {!collapsed && (
+          <label className="mb-2 block">
+            <span className="eyebrow block pb-1">Signed in as</span>
+            <select
+              data-testid="user-switch"
+              value={user?.id ?? ''}
+              onChange={(e) => {
+                const id = Number(e.target.value)
+                void window.factooooo.settings.setUser(id).then((s) => onUser(s.user ?? null))
+              }}
+              className="w-full rounded border border-line bg-elevated px-1.5 py-1 text-[11px] text-ink-dim focus:outline-none"
+            >
+              {people.current.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} · {p.role}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {!collapsed ? (
           <div className="rounded-md border border-line bg-void/40 px-2.5 py-2">
             <div className="flex items-center justify-between">

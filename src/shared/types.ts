@@ -55,6 +55,7 @@ export interface FactoooooApi {
   settings: {
     get: () => Promise<AppSettings>
     setTechnician: (name: string) => Promise<AppSettings>
+    setUser: (id: number) => Promise<AppSettings>
   }
   data: {
     backup: () => Promise<FileResult>
@@ -385,9 +386,17 @@ export interface MeterReadingResult {
 
 /* -------------------------------------------------------------------- settings and data files */
 
+export interface CurrentUser {
+  id: number
+  name: string
+  role: 'supervisor' | 'technician'
+}
+
 export interface AppSettings {
   /** the name that signs every completion, deferral, skip and reading */
   technician: string
+  /** who is using the app; decides what the sidebar offers and whose tasks are shown */
+  user?: CurrentUser | null
 }
 
 export interface CompletionExtras {

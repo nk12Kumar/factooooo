@@ -10,6 +10,7 @@ import Calendar from '@/pages/Calendar'
 import Reports from '@/pages/Reports'
 import Settings from '@/pages/Settings'
 import { useSystemInfo } from '@/hooks/useSystemInfo'
+import type { CurrentUser } from '@shared/types'
 import { useUi } from '@/store/ui'
 
 // The assistant panel is only needed once the user opens it (Ctrl+K), so it is not part of the
@@ -19,6 +20,11 @@ const GuidePalette = lazy(() => import('@/components/GuidePalette'))
 export default function App() {
   const { info } = useSystemInfo()
   const [view, setView] = useState<View>('dashboard')
+  const [user, setUser] = useState<CurrentUser | null>(null)
+
+  useEffect(() => {
+    void window.factooooo.settings.get().then((s) => setUser(s.user ?? null))
+  }, [])
   const openPalette = useUi((s) => s.openPalette)
   const paletteOpen = useUi((s) => s.paletteOpen)
   const closePalette = useUi((s) => s.closePalette)
@@ -41,12 +47,12 @@ export default function App() {
       <div className="flex h-screen flex-col overflow-hidden">
         <TitleBar />
         <div className="flex min-h-0 flex-1">
-          <Sidebar view={view} onView={setView} />
+          <Sidebar view={view} onView={setView} user={user} onUser={setUser} />
           <main
             className={`min-w-0 flex-1 overflow-y-auto ${view === 'legacy' ? 'bg-void' : 'bg-slate-50'}`}
           >
             {view === 'dashboard' && <Dashboard />}
-            {view === 'tasks' && <Tasks />}
+            {view === 'tasks' && <Tasks user={user} />}
             {view === 'calendar' && <Calendar />}
             {view === 'reports' && <Reports />}
             {view === 'settings' && <Settings />}
