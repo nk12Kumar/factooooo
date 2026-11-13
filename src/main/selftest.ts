@@ -88,17 +88,23 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
     detail: String(lookup?.reading).replace(/\s+/g, ' ').slice(0, 60)
   })
 
-  // Enter on the top hit must land on that machine's record
-  await js(`document.querySelector('[data-testid="search-input"]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`)
-  await wait(1500)
+  // Choose the machine hit explicitly. Pressing Enter takes whatever ranks first, and what ranks first
+  // depends on timing — a test that picks "whatever is on top" measures the clock, not the feature.
+  const pickedMachine = await js(`(() => {
+    const hit = [...document.querySelectorAll('[data-testid="search-hit"]')]
+      .find(h => (h.textContent || '').startsWith(${JSON.stringify(target.code)}))
+    hit?.click()
+    return !!hit
+  })()`)
+  await wait(1600)
   const landed = await js(`({
     palette: !!document.querySelector('[data-testid="search-palette"]'),
     header: document.querySelector('[data-testid="machine-header"] .num')?.textContent?.trim() ?? ''
   })`)
   checks.push({
     name: 'choosing a result opens that machine',
-    ok: landed?.palette === false && landed?.header === target.code,
-    detail: `palette closed ${landed?.palette === false}, showing "${landed?.header}"`
+    ok: pickedMachine === true && landed?.palette === false && landed?.header === target.code,
+    detail: `machine row ${pickedMachine ? 'clicked' : 'MISSING'}, palette closed ${landed?.palette === false}, showing "${landed?.header}"`
   })
   await shot('02-search-lookup')
 
@@ -189,6 +195,17 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
     detail: `${stats?.completed} of ${stats?.total} completed (${stats?.pct}%), overdue ${stats?.overdue}`
   })
   await shot('11-dashboard')
+
+  // A dialog left open by an earlier probe would swallow every click in this section, so close it first.
+  await js(`(() => {
+    const close = [...document.querySelectorAll('[data-testid="task-dialog"] button')]
+      .find(b => (b.getAttribute('aria-label') || '').toLowerCase() === 'close')
+    close?.click()
+    return true
+  })()`)
+  await wait(400)
+  await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+  await wait(300)
 
   // 12. Task management: create, validate, and delete a real task
   await js(`document.querySelector('[data-nav-tasks]')?.click()`)

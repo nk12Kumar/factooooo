@@ -8,6 +8,9 @@ import { mkdirSync, writeFileSync } from 'node:fs'
  * looking for trouble — boundary values, rapid clicks, junk input, destructive buttons, hostile text —
  * and records what happened rather than what should have happened. Every finding carries the steps,
  * the console output and a screenshot, because a bug report without evidence is an opinion.
+ *
+ * Rewritten for the work-order screens: the previous version probed the retired workspace and would
+ * have found nothing at all once it was removed.
  */
 
 export interface Finding {
@@ -21,19 +24,6 @@ export interface Finding {
   console: string[]
   shot?: string
 }
-
-interface Ctx {
-  js: (code: string) => Promise<unknown>
-  wait: (ms: number) => Promise<void>
-  shot: (name: string) => Promise<string>
-  errors: () => Promise<string[]>
-  clearErrors: () => Promise<void>
-  findings: Finding[]
-  add: (f: Omit<Finding, 'console'> & { console?: string[] }) => Promise<void>
-}
-
-const str = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v))
-void str
 
 export async function runDogfood(win: BrowserWindow, outDir: string): Promise<Finding[]> {
   mkdirSync(`${outDir}/screenshots`, { recursive: true })
@@ -61,17 +51,12 @@ export async function runDogfood(win: BrowserWindow, outDir: string): Promise<Fi
     return path
   }
 
-  // Capture uncaught renderer errors, which the console hook alone would miss.
   await js(`(() => {
     window.__qa = []
     addEventListener('error', (e) => window.__qa.push('uncaught: ' + (e.message || '')))
     addEventListener('unhandledrejection', (e) => window.__qa.push('rejection: ' + String(e.reason)))
     return true
   })()`)
-
-  // The exploratory probes below target the classic workspace; the app now opens on the dashboard.
-  await js(`document.querySelector('[data-nav-primary]')?.click()`)
-  await wait(800)
 
   const errors = async () => {
     const pageErrors = ((await js(`window.__qa || []`)) as string[]) ?? []
@@ -82,426 +67,648 @@ export async function runDogfood(win: BrowserWindow, outDir: string): Promise<Fi
     await js(`window.__qa = []`)
   }
 
-  const add: Ctx['add'] = async (f) => {
-    const console = (await errors()).slice(-6)
-    findings.push({ ...f, console })
+  const add = async (f: Omit<Finding, 'console'>) => {
+    findings.push({ ...f, console: (await errors()).slice(-6) })
     await clearErrors()
   }
 
-  const setInput = (selector: string, value: string) =>
+  const setField = (selector: string, value: string) =>
     js(`(() => {
       const el = document.querySelector(${JSON.stringify(selector)})
       if (!el) return false
-      const proto = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLSelectElement.prototype
-      const setter = Object.getOwnPropertyDescriptor(proto, 'value').set
-      setter.call(el, ${JSON.stringify(value)})
+      const proto = el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(value)})
       el.dispatchEvent(new Event('input', { bubbles: true }))
       el.dispatchEvent(new Event('change', { bubbles: true }))
       return true
     })()`)
 
   const click = (selector: string) => js(`document.querySelector(${JSON.stringify(selector)})?.click() ?? false`)
-
-  const tab = (label: string) =>
-    js(
-      `(() => { const b = [...document.querySelectorAll('button[role="tab"]')].find(x => x.textContent?.startsWith(${JSON.stringify(
-        label
-      )})); if (!b) return false; b.click(); return true })()`
-    )
-
-  const openPalette = async () => {
-    await click('[data-testid="guide-open"]')
-    await wait(350)
+  const nav = async (view: string) => {
+    await click(`[data-nav-${view}]`)
+    await wait(900)
+  }
+  const dialogOpen = async () =>
+    (await js(`!!document.querySelector('[data-testid="task-dialog"]')`)) as boolean
+  const closeDialog = async () => {
+    await js(`(() => {
+      const btn = [...document.querySelectorAll('[data-testid="task-dialog"] button')]
+        .find(b => (b.getAttribute('aria-label') || '').toLowerCase() === 'close')
+      btn?.click()
+      return !!btn
+    })()`)
+    await wait(400)
   }
 
-  const typeQuery = async (q: string) => {
-    await setInput('[data-testid="guide-input"]', q)
-    await wait(1900)
-  }
+  let step = 'start'
+  try {
+  /* ---- 1. dashboard integrity */
+  step = 'dashboard integrity'
+  step = 'dashboard'
 
-  const answerText = async () =>
-    String(
-      (await js(
-        `(document.querySelector('[data-testid="ask-answer"]')?.textContent ?? document.querySelector('[data-testid="ask-error"]')?.textContent ?? '').replace(/\\s+/g, ' ')`
-      )) ?? ''
-    )
-
-  /* ------------------------------------------------------------------ 1. counts agree */
-
-  const counts = (await js(`(async () => {
-    const s = await window.factooooo.maintenance.summary()
-    const today = await window.factooooo.maintenance.today(7)
-    const schedule = await window.factooooo.maintenance.schedule()
+  await nav('dashboard')
+  const dash = (await js(`(async () => {
+    const bars = [...document.querySelectorAll('[style*="width"]')]
+      .map(el => el.style.width)
+      .filter(w => w.endsWith('%'))
+      .map(w => parseFloat(w))
+      .filter(n => Number.isFinite(n))
+    const tasks = await window.factooooo.tasks.list({})
     return {
-      summaryOverdue: s.overdue,
-      scheduleOverdue: schedule.filter(r => r.state === 'overdue').length,
-      todayRows: today.length,
-      badge: document.querySelector('[role="tablist"] button:nth-child(1)')?.textContent ?? ''
+      badBars: bars.filter(n => n < 0 || n > 100).length,
+      bars: bars.length,
+      total: tasks.length,
+      overdue: tasks.filter(t => t.overdue).length
     }
-  })()`)) as {
-    summaryOverdue: number
-    scheduleOverdue: number
-    todayRows: number
-    badge: string
-  }
-  if (counts.summaryOverdue !== counts.scheduleOverdue || counts.todayRows < counts.summaryOverdue) {
+  })()`)) as { badBars: number; bars: number; total: number; overdue: number }
+
+  if (dash.overdue > dash.total) {
     await add({
       id: 'F-01',
-      area: 'Numbers',
-      title: 'Summary KPI and the schedule disagree about how many jobs are overdue',
-      severity: 'high',
-      steps: 'Open the app, compare the Overdue KPI with the Schedule tab filtered to Overdue',
-      expected: 'The KPI, the badge and the rows all describe the same set of jobs',
-      actual: `KPI ${counts.summaryOverdue}, schedule ${counts.scheduleOverdue}, worklist ${counts.todayRows}`
+      area: 'Functional',
+      title: 'More jobs are counted as late than exist',
+      severity: 'critical',
+      steps: 'Open the Dashboard with the sample plant',
+      expected: 'Overdue can never exceed the total',
+      actual: `${dash.overdue} late of ${dash.total} total`,
+      shot: await shot('F-01-impossible-counts')
     })
   }
-
-  /* ------------------------------------------------------------------ 2. horizon switch */
-
-  await tab('Today')
-  await wait(400)
-  const horizonCounts: number[] = []
-  for (const label of ['Overdue only', '7 days', '14 days', '30 days']) {
-    await js(
-      `[...document.querySelectorAll('button')].find(b => b.textContent?.trim() === ${JSON.stringify(label)})?.click()`
-    )
-    await wait(450)
-    horizonCounts.push((await js(`document.querySelectorAll('[data-today-plan]').length`)) as number)
-  }
-  if (horizonCounts[0] > horizonCounts[3]) {
+  if (dash.badBars > 0) {
     await add({
       id: 'F-02',
-      area: 'Today',
-      title: 'Widening the horizon shows fewer jobs than "overdue only"',
+      area: 'Visual',
+      title: 'A progress bar renders outside 0–100 %',
       severity: 'medium',
-      steps: 'Today tab → click Overdue only → then 30 days',
-      expected: 'A wider window never contains fewer jobs than a narrower one',
-      actual: `Counts: overdue-only ${horizonCounts[0]}, 7d ${horizonCounts[1]}, 14d ${horizonCounts[2]}, 30d ${horizonCounts[3]}`
+      steps: 'Open the Dashboard',
+      expected: 'Every bar is between 0 % and 100 %',
+      actual: `${dash.badBars} of ${dash.bars} bars outside the range`,
+      shot: await shot('F-02-progress-out-of-range')
     })
   }
 
-  /* ------------------------------------------------------------------ 3. defer boundary values */
+  /* ---- 2. task validation */
+  step = 'task validation'
 
-  await tab('Today')
-  await wait(300)
-  await js(
-    `document.querySelector('[data-today-trigger="calendar"] [data-testid="today-defer"]')?.click()`
-  )
-  await wait(300)
-
-  // 3a. zero days
-  await setInput('[data-testid="today-days"]', '0')
-  await click('[data-testid="today-confirm"]')
-  await wait(1100)
-  const zeroResult = (await js(`({
-    toast: document.querySelector('[data-testid="toast"]')?.textContent ?? '',
-    alert: document.querySelector('[role="alert"]')?.textContent ?? '',
-    formStillOpen: !!document.querySelector('[data-testid="today-days"]')
-  })`)) as { toast: string; alert: string; formStillOpen: boolean }
-  if (!zeroResult.toast && !zeroResult.alert) {
-    await add({
-      id: 'F-03',
-      area: 'Defer',
-      title: 'Deferring by 0 days fails silently',
-      severity: 'high',
-      steps: 'Today → Defer on a calendar job → set days to 0 → confirm',
-      expected: 'A clear message that a deferral must be at least one day',
-      actual: `No toast and no error message; form still open: ${zeroResult.formStillOpen}`,
-      shot: await shot('F-03-defer-zero')
-    })
-  } else if (/Error invoking remote method|IpcInputError|TypeError|Cannot read propert|is not a function/i.test(zeroResult.alert)) {
-    await add({
-      id: 'F-03',
-      area: 'Defer',
-      title: 'Invalid deferral shows a raw technical error',
-      severity: 'medium',
-      steps: 'Today → Defer → days = 0 → confirm',
-      expected: 'A plain sentence a technician understands',
-      actual: `Banner reads: "${zeroResult.alert.replace(/\s+/g, ' ').slice(0, 120)}"`,
-      shot: await shot('F-03-defer-zero-raw')
-    })
+  // Every case fills the fields the form needs before testing its own rule, so a refusal is always
+  // about the rule under test rather than about an empty machine picker.
+  const machine = (await js(`(async () => (await window.factooooo.tasks.machines())[0].id)()`)) as number
+  const common = async (title: string) => {
+    await setField('[data-testid="task-field-machine"]', String(machine))
+    await setField('[data-testid="task-field-title"]', title)
+    await setField('[data-testid="task-field-planned-start"]', '2026-11-01')
+    await setField('[data-testid="task-field-planned-end"]', '2026-11-05')
   }
 
-  // 3b. absurd number of days
-  await setInput('[data-testid="today-days"]', '4000')
-  await click('[data-testid="today-confirm"]')
-  await wait(1100)
-  const hugeResult = (await js(`({
-    toast: document.querySelector('[data-testid="toast"]')?.textContent ?? '',
-    alert: document.querySelector('[role="alert"]')?.textContent ?? ''
-  })`)) as { toast: string; alert: string }
-  if (!hugeResult.toast && !hugeResult.alert) {
-    await add({
+  const cases = [
+    {
+      id: 'F-03',
+      title: 'An empty task title is saved',
+      expect: /title|required|empty/i,
+      fill: async () => {
+        await common('x')
+        await setField('[data-testid="task-field-title"]', '')
+      }
+    },
+    {
       id: 'F-04',
-      area: 'Defer',
-      title: 'Deferring by 4000 days fails silently',
+      title: 'A planned finish before the start is saved',
+      expect: /before|finish|start/i,
+      fill: async () => {
+        await common('Dogfood backwards dates')
+        await setField('[data-testid="task-field-planned-start"]', '2026-12-20')
+        await setField('[data-testid="task-field-planned-end"]', '2026-11-01')
+      }
+    },
+    {
+      id: 'F-05',
+      title: 'A completed task with no actual finish date is saved',
+      expect: /finish|completed/i,
+      fill: async () => {
+        await common('Dogfood completed without a date')
+        await setField('[data-testid="task-field-status"]', 'completed')
+        await setField('[data-testid="task-field-actual-end"]', '')
+      }
+    },
+    {
+      id: 'F-06',
+      title: 'A delay with no reason is saved',
+      expect: /reason|delayed/i,
+      fill: async () => {
+        await common('Dogfood delayed without a reason')
+        await setField('[data-testid="task-field-status"]', 'delayed')
+        await setField('[data-testid="task-field-delay"]', '')
+      }
+    },
+    {
+      id: 'F-07',
+      title: 'A stored task has progress outside 0–100',
+      expect: /progress|between|100/i,
+      fill: async () => {
+        // The control is a slider; this forces an impossible value straight past it. Either the form
+        // refuses, or the value is clamped on the way in — what must never happen is 150 being stored.
+        await common('Dogfood progress out of range')
+        await setField('[data-testid="task-field-status"]', 'in_progress')
+        await setField('[data-testid="task-field-progress"]', '150')
+      },
+      verify: async () => {
+        const stored = (await js(`(async () => {
+          const t = (await window.factooooo.tasks.list({})).find(x => x.title === 'Dogfood progress out of range')
+          return t ? t.progress : null
+        })()`)) as number | null
+        return stored === null || (stored >= 0 && stored <= 100)
+      }
+    }
+  ]
+
+  await nav('tasks')
+  for (const c of cases) {
+    // Fresh dialog per case: a refused save leaves one open, and a probe that assumes it is there
+    // measures nothing at all.
+    if (await dialogOpen()) await closeDialog()
+    await click('[data-testid="task-new"]')
+    await wait(600)
+    await c.fill()
+    await wait(250)
+    await click('[data-testid="task-save"]')
+    await wait(800)
+    const state = (await js(`({
+      open: !!document.querySelector('[data-testid="task-dialog"]'),
+      error: document.querySelector('[data-testid="task-error"]')?.textContent?.trim() ?? ''
+    })`)) as { open: boolean; error: string }
+
+    const verify = 'verify' in c && typeof c.verify === 'function' ? await c.verify() : null
+    const refused = state.open && c.expect.test(state.error)
+    const acceptable = verify === null ? refused : verify || refused
+    if (!acceptable) {
+      await add({
+        id: c.id,
+        area: 'Functional',
+        title: c.title,
+        severity: 'high',
+        steps: `Tasks → New task, then: ${c.title.toLowerCase()}`,
+        expected: 'The save is refused with a message naming the rule',
+        actual: state.open
+          ? `The dialog stayed open but said "${state.error || 'nothing'}"`
+          : 'The invalid task was saved silently',
+        shot: await shot(`${c.id}-validation`)
+      })
+    }
+    if (await dialogOpen()) await closeDialog()
+  }
+
+  /* ---- 3. hostile text */
+  step = 'hostile text'
+
+  await nav('tasks')
+  await click('[data-testid="task-new"]')
+  await wait(600)
+  const hostile = `'; DROP TABLE tasks; -- ${'X'.repeat(400)}`
+  await setField('[data-testid="task-field-title"]', hostile)
+  await setField('[data-testid="task-field-planned-start"]', '2026-11-01')
+  await setField('[data-testid="task-field-planned-end"]', '2026-11-05')
+  await click('[data-testid="task-save"]')
+  await wait(1000)
+
+  const hostileState = (await js(`(async () => {
+    const all = await window.factooooo.tasks.list({})
+    const saved = all.find(t => t.title.startsWith("'; DROP"))
+    const row = [...document.querySelectorAll('[data-testid="task-row"]')].find(r => (r.textContent || '').includes('DROP TABLE'))
+    return {
+      saved: !!saved,
+      exact: saved ? saved.title === ${JSON.stringify(hostile)} : false,
+      tableIntact: all.length > 0,
+      rowOverflows: row ? row.scrollWidth > row.clientWidth + 4 : false,
+      pageOverflows: document.documentElement.scrollWidth > window.innerWidth + 2
+    }
+  })()`)) as Record<string, boolean>
+
+  const hostileError = (await js(`document.querySelector('[data-testid="task-error"]')?.textContent?.trim() ?? ''`)) as string
+  const hostileSilent = !hostileState.saved && (await dialogOpen()) === false && hostileError.length === 0
+  if (hostileSilent) {
+    await add({
+      id: 'F-08',
+      area: 'UX',
+      title: 'A long task title is discarded with no message',
+      severity: 'high',
+      steps: 'Create a task with a 400-character title and press Save',
+      expected: 'Either saved, or refused with a message saying the title is too long',
+      actual: 'The dialog closed and the task was not created — nothing was said',
+      shot: await shot('F-08-hostile-text')
+    })
+  } else if (hostileState.saved && (!hostileState.exact || !hostileState.tableIntact)) {
+    await add({
+      id: 'F-08',
+      area: 'Functional',
+      title: 'Hostile text in a task title breaks the record',
+      severity: 'critical',
+      steps: 'Create a task whose title contains SQL and 400 characters',
+      expected: 'Stored as literal text; nothing executed; the table survives',
+      actual: `saved ${hostileState.saved}, exact ${hostileState.exact}, table intact ${hostileState.tableIntact}`,
+      shot: await shot('F-08-hostile-text')
+    })
+  }
+  if (hostileState.rowOverflows || hostileState.pageOverflows) {
+    await add({
+      id: 'F-09',
+      area: 'Visual',
+      title: 'A long task title makes the page scroll sideways',
+      severity: 'low',
+      steps: 'Create a task with a 400-character title',
+      expected: 'The title truncates and the layout holds',
+      actual: `row overflow ${hostileState.rowOverflows}, page overflow ${hostileState.pageOverflows}`,
+      shot: await shot('F-09-long-title')
+    })
+  }
+  await js(`(async () => {
+    const t = (await window.factooooo.tasks.list({})).find(x => x.title.startsWith("'; DROP"))
+    if (t) await window.factooooo.tasks.remove(t.id)
+    return true
+  })()`)
+  await wait(700)
+
+  /* ---- 4. rapid clicks */
+  step = 'rapid clicks'
+
+  await nav('tasks')
+  await click('[data-testid="task-new"]')
+  await wait(600)
+  await setField('[data-testid="task-field-title"]', 'Dogfood double save')
+  await setField('[data-testid="task-field-planned-start"]', '2026-11-10')
+  await setField('[data-testid="task-field-planned-end"]', '2026-11-12')
+  await js(`(() => { const b = document.querySelector('[data-testid="task-save"]'); b?.click(); b?.click(); b?.click(); return true })()`)
+  await wait(1500)
+  const dupes = (await js(`(async () => {
+    const all = await window.factooooo.tasks.list({})
+    return all.filter(t => t.title === 'Dogfood double save').length
+  })()`)) as number
+  if (dupes > 1) {
+    await add({
+      id: 'F-10',
+      area: 'Functional',
+      title: 'Three fast clicks on Save create three tasks',
+      severity: 'high',
+      steps: 'New task, fill it, click Save three times quickly',
+      expected: 'One task — the button disables on the first click',
+      actual: `${dupes} identical tasks created`,
+      shot: await shot('F-10-triple-save')
+    })
+  }
+  await js(`(async () => {
+    for (const t of (await window.factooooo.tasks.list({})).filter(x => x.title === 'Dogfood double save')) {
+      await window.factooooo.tasks.remove(t.id)
+    }
+    return true
+  })()`)
+  await wait(600)
+
+  /* ---- 5. empty state */
+  step = 'empty state'
+
+  await nav('tasks')
+  await setField('[data-testid="task-search"]', 'zzzzzz-nothing-matches-this')
+  await wait(900)
+  const emptyState = (await js(`({
+    rows: document.querySelectorAll('[data-testid="task-row"]').length,
+    says: /no (tasks|matches|results)|nothing/i.test(document.querySelector('[data-testid="tasks-page"]')?.innerText || '')
+  })`)) as { rows: number; says: boolean }
+  if (emptyState.rows === 0 && !emptyState.says) {
+    await add({
+      id: 'F-11',
+      area: 'UX',
+      title: 'An empty task list says nothing at all',
       severity: 'medium',
-      steps: 'Today → Defer → days = 4000 → confirm',
-      expected: 'A message that the value is out of range',
-      actual: 'Nothing happened on screen'
+      steps: 'Tasks → type a search that matches nothing',
+      expected: 'A line saying nothing matched, and how to clear the filter',
+      actual: 'A blank table, indistinguishable from a broken screen',
+      shot: await shot('F-11-empty-list')
+    })
+  }
+  await setField('[data-testid="task-search"]', '')
+  await wait(500)
+
+  /* ---- 6. machines */
+  step = 'machines'
+
+  await nav('machines')
+  const machines = (await js(`(async () => (await window.factooooo.tasks.machines()).map(m => m.code))()`)) as string[]
+  let machineProblems = 0
+  for (const code of machines.slice(0, 6)) {
+    await click(`[data-testid="machine-${code}"]`)
+    await wait(450)
+    const shown = (await js(`document.querySelector('[data-testid="machine-header"] .num')?.textContent?.trim() ?? ''`)) as string
+    if (shown !== code) machineProblems++
+  }
+  if (machineProblems > 0) {
+    await add({
+      id: 'F-12',
+      area: 'Functional',
+      title: 'Choosing a machine does not always show that machine',
+      severity: 'high',
+      steps: 'Machines → click through the list',
+      expected: 'The panel always shows the machine that was clicked',
+      actual: `${machineProblems} of ${Math.min(machines.length, 6)} selections showed something else`,
+      shot: await shot('F-12-machine-mismatch')
     })
   }
 
-  // 3c. a legitimate deferral, for later probes
-  await setInput('[data-testid="today-days"]', '21')
-  await click('[data-testid="today-confirm"]')
-  await wait(1100)
-  await clearErrors()
+  /* ---- 7. calendar walk */
+  step = 'calendar walk'
 
-  /* ------------------------------------------------------------------ 4. rapid double click */
+  await nav('calendar')
+  for (let i = 0; i < 24; i++) {
+    await click('[data-testid="calendar-prev"]')
+    await wait(110)
+  }
+  await wait(400)
+  const backOk = (await js(`!!document.querySelector('[data-testid="calendar-prev"]')`)) as boolean
+  for (let i = 0; i < 30; i++) {
+    await click('[data-testid="calendar-next"]')
+    await wait(110)
+  }
+  await wait(500)
+  const calendarOk = (await js(`({
+    alive: !!document.querySelector('[data-testid="calendar-next"]'),
+    days: [...document.querySelectorAll('button')].filter(b => /^\\d{1,2}$/.test((b.textContent || '').trim())).length
+  })`)) as { alive: boolean; days: number }
+  if (!backOk || !calendarOk.alive || calendarOk.days < 20) {
+    await add({
+      id: 'F-13',
+      area: 'Functional',
+      title: 'The calendar breaks after repeated month changes',
+      severity: 'medium',
+      steps: 'Calendar → previous-month arrow 24 times, then next 30 times',
+      expected: 'The month always updates and the grid stays populated',
+      actual: `alive ${calendarOk.alive}, ${calendarOk.days} day cells left`,
+      shot: await shot('F-13-calendar-walk')
+    })
+  }
 
-  await tab('Today')
-  await wait(300)
-  const beforeDouble = (await js(`window.factooooo.maintenance.history(500).then(h => h.length)`)) as number
-  const targetPlan = (await js(
-    `document.querySelector('[data-today-plan]')?.getAttribute('data-today-plan') ?? null`
-  )) as string | null
-  if (targetPlan) {
-    await js(`(() => {
-      const li = document.querySelector('[data-today-plan="${targetPlan}"]')
-      const b = li?.querySelector('[data-testid="today-done"]')
-      b?.click(); b?.click(); b?.click()
+  /* ---- 8. exports */
+  step = 'exports'
+
+  await nav('reports')
+  const exported = (await js(`(async () => {
+    const dir = ${JSON.stringify(outDir)}
+    const pdf = await window.factooooo.report.export('pdf', dir + '/dogfood-report.pdf')
+    const excel = await window.factooooo.report.export('excel', dir + '/dogfood-report.xlsx')
+    return {
+      pdf: { ok: pdf.ok, bytes: pdf.bytes ?? 0, error: pdf.error ?? null },
+      excel: { ok: excel.ok, bytes: excel.bytes ?? 0, error: excel.error ?? null }
+    }
+  })()`)) as { pdf: { ok: boolean; bytes: number; error: string | null }; excel: { ok: boolean; bytes: number; error: string | null } }
+  if (!exported.pdf.ok || !exported.excel.ok || exported.pdf.bytes < 5000 || exported.excel.bytes < 3000) {
+    await add({
+      id: 'F-14',
+      area: 'Functional',
+      title: 'A report export fails or writes an empty file',
+      severity: 'critical',
+      steps: 'Reports → Export PDF, then Export Excel',
+      expected: 'Both files written and openable',
+      actual: `pdf ${exported.pdf.ok ? `${exported.pdf.bytes} bytes` : exported.pdf.error}; excel ${exported.excel.ok ? `${exported.excel.bytes} bytes` : exported.excel.error}`,
+      shot: await shot('F-14-export-failed')
+    })
+  }
+
+  /* ---- 9. settings: duplicate code */
+  step = 'settings: duplicate code'
+
+  await nav('settings')
+  const beforeMachines = machines.length
+  const dup = (await js(`(async () => {
+    const btn = [...document.querySelectorAll('button')].find(b => (b.textContent || '').trim().toLowerCase() === 'add machine')
+    if (!btn) return { ran: false, text: '', count: 0 }
+    btn.click()
+    await new Promise(r => setTimeout(r, 500))
+    const inputs = [...document.querySelectorAll('[data-testid="settings-machines"] input')]
+    const set = (el, v) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    if (inputs[0]) set(inputs[0], ${JSON.stringify(machines[0])})
+    if (inputs[1]) set(inputs[1], 'Dogfood duplicate')
+    const save = [...document.querySelectorAll('button')].find(b => (b.textContent || '').trim() === 'Save')
+    save?.click()
+    await new Promise(r => setTimeout(r, 1000))
+    const list = await window.factooooo.tasks.machines()
+    return {
+      ran: true,
+      text: /already|exists|unique/i.test(document.body.innerText) ? 'refused with a reason' : '',
+      count: list.length
+    }
+  })()`)) as { ran: boolean; text: string; count: number }
+
+  if (dup.ran && dup.count > beforeMachines) {
+    await add({
+      id: 'F-15',
+      area: 'Functional',
+      title: 'Two machines can be saved with the same code',
+      severity: 'high',
+      steps: `Settings → Add machine using the code ${machines[0]}, which already exists`,
+      expected: 'Refused, with a message that the code must be unique',
+      actual: `Saved anyway — ${dup.count} machines now exist (was ${beforeMachines})`,
+      shot: await shot('F-15-duplicate-code')
+    })
+    // clean up the duplicate so later probes see a sane plant
+    await js(`(async () => {
+      const list = await window.factooooo.tasks.machines()
+      const extra = list.find(m => m.name === 'Dogfood duplicate')
+      if (extra) await window.factooooo.master.remove('machine', extra.id)
       return true
     })()`)
-    await wait(1600)
-    const afterDouble = (await js(`window.factooooo.maintenance.history(500).then(h => h.length)`)) as number
-    const added = afterDouble - beforeDouble
-    if (added > 1) {
+  }
+
+  /* ---- 10. search */
+  step = 'search'
+
+  await nav('dashboard')
+  await click('[data-testid="search-open"]')
+  await wait(500)
+  const searchProbe = (await js(`(async () => {
+    const input = document.querySelector('[data-testid="search-input"]')
+    const set = (v) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, v)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    const out = {}
+    for (const q of ["'; DROP TABLE tasks; --", 'x'.repeat(500), '   ', '😀😀😀']) {
+      set(q)
+      await new Promise(r => setTimeout(r, 500))
+      out[q.slice(0, 12)] = { crashed: !document.querySelector('[data-testid="search-palette"]') }
+    }
+    set('what is overdue')
+    await new Promise(r => setTimeout(r, 700))
+    return {
+      out,
+      shown: document.querySelectorAll('[data-testid="search-hit"]').length,
+      late: (await window.factooooo.tasks.list({})).filter(t => t.overdue).length
+    }
+  })()`)) as { out: Record<string, { crashed: boolean }>; shown: number; late: number }
+
+  for (const [q, r] of Object.entries(searchProbe.out)) {
+    if (r.crashed) {
       await add({
-        id: 'F-05',
-        area: 'Today',
-        title: 'Clicking Done three times in quick succession records the job three times',
-        severity: 'critical',
-        steps: 'Today → click the Done button on one row three times as fast as possible',
-        expected: 'One completion, and the button disabled after the first click',
-        actual: `${added} completion records were written for a single job`,
-        shot: await shot('F-05-double-done')
+        id: 'F-16',
+        area: 'Functional',
+        title: 'A strange search query closes the search panel',
+        severity: 'high',
+        steps: `Ctrl+K, then type ${JSON.stringify(q)}`,
+        expected: 'No matches, or a message — the panel stays open',
+        actual: 'The panel disappeared',
+        shot: await shot('F-16-search-crash')
       })
     }
   }
-
-  /* ------------------------------------------------------------------ 5. meter reading edges */
-
-  await tab('Assets')
-  await wait(400)
-  await click('[data-testid="meter-edit"]')
-  await wait(300)
-  const currentHours = (await js(`document.querySelector('[data-testid="meter-hours"]')?.value ?? ''`)) as string
-
-  // 5a. a lower reading than the current one
-  await setInput('[data-testid="meter-hours"]', String(Number(currentHours) - 100))
-  await click('[data-testid="meter-save"]')
-  await wait(1200)
-  const backwards = (await js(`({
-    inline: document.querySelector('tr[data-asset-id] + tr')?.textContent ?? '',
-    toast: document.querySelector('[data-testid="toast"]')?.textContent ?? ''
-  })`)) as { inline: string; toast: string }
-  if (!/backwards|rejected/i.test(backwards.inline + backwards.toast)) {
+  if (searchProbe.shown !== searchProbe.late) {
     await add({
-      id: 'F-06',
-      area: 'Meter',
-      title: 'A backwards meter reading is accepted without complaint',
+      id: 'F-17',
+      area: 'Functional',
+      title: 'Search disagrees with the task list about what is late',
       severity: 'critical',
-      steps: 'Assets → Reading → lower the hours below the current value → Save',
-      expected: 'Refused with an explanation, because a counter cannot go backwards',
-      actual: `Screen says: "${(backwards.inline + backwards.toast).replace(/\s+/g, ' ').slice(0, 120)}"`,
-      shot: await shot('F-06-backwards-reading')
+      steps: 'Ctrl+K → "what is overdue", then compare with the Dashboard figure',
+      expected: 'The same set of jobs: both read the same rows',
+      actual: `search shows ${searchProbe.shown}, the database has ${searchProbe.late}`,
+      shot: await shot('F-17-search-disagrees')
     })
   }
-
-  // 5b. an empty reading
-  await setInput('[data-testid="meter-hours"]', '')
-  await setInput('[data-testid="meter-cycles"]', '')
-  const beforeEmpty = (await js(`window.factooooo.maintenance.assets().then(a => a[0].runtimeHours)`)) as number
-  await click('[data-testid="meter-save"]')
-  await wait(1200)
-  const emptyResult = (await js(`({
-    toast: document.querySelector('[data-testid="toast"]')?.textContent ?? '',
-    hours: 0
-  })`)) as { toast: string; hours: number }
-  const afterEmpty = (await js(`window.factooooo.maintenance.assets().then(a => a[0].runtimeHours)`)) as number
-  if (/Reading saved/i.test(emptyResult.toast) && beforeEmpty === afterEmpty) {
-    await add({
-      id: 'F-07',
-      area: 'Meter',
-      title: 'Saving an empty reading reports success but changes nothing',
-      severity: 'medium',
-      steps: 'Assets → Reading → clear both fields → Save',
-      expected: 'Either ask for a value or say nothing was changed',
-      actual: `Shows "Reading saved" while the asset still reads ${afterEmpty} h`,
-      shot: await shot('F-07-empty-reading')
-    })
-  }
-
-  /* ------------------------------------------------------------------ 6. hostile search input */
-
-  await openPalette()
-  await typeQuery(`' OR 1=1 --`)
-  const injection = await answerText()
-  if (/sql|syntax|error|near "/i.test(injection)) {
-    await add({
-      id: 'F-08',
-      area: 'Search',
-      title: 'A quote in the search box produces a database error',
-      severity: 'high',
-      steps: `Open search (Ctrl+K) → type: ' OR 1=1 --`,
-      expected: 'Either no results or a normal answer; the query is parameterised',
-      actual: injection.slice(0, 160),
-      shot: await shot('F-08-injection')
-    })
-  }
-
-  await typeQuery('a'.repeat(500))
-  const longQuery = (await js(`({
-    answer: document.querySelector('[data-testid="ask-answer"]')?.textContent ?? '',
-    error: document.querySelector('[data-testid="ask-error"]')?.textContent ?? ''
-  })`)) as { answer: string; error: string }
-  if (/invalid|error|too long|string/i.test(longQuery.error) && !/could not|couldn't/i.test(longQuery.error)) {
-    await add({
-      id: 'F-09',
-      area: 'Search',
-      title: 'A very long search shows a raw technical error',
-      severity: 'low',
-      steps: 'Open search → paste 500 characters',
-      expected: 'A plain message such as "that search is too long"',
-      actual: longQuery.error.replace(/\s+/g, ' ').slice(0, 140),
-      shot: await shot('F-09-long-query')
-    })
-  }
-
   await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
   await wait(400)
 
-  /* ------------------------------------------------------------------ 7. layout and truncation */
+  /* ---- 11. theme contrast */
+  step = 'theme contrast'
 
-  const overflowing = (await js(`(() => {
-    const bad = []
-    for (const el of document.querySelectorAll('main *')) {
-      if (el.closest('.sr-only') || el.classList.contains('sr-only')) continue
-      const cs = getComputedStyle(el)
-      if (cs.position === 'absolute' && (cs.clip !== 'auto' || cs.clipPath !== 'none')) continue
-      const r = el.getBoundingClientRect()
-      if (r.width > 0 && el.scrollWidth > el.clientWidth + 2 && !['auto','scroll'].includes(cs.overflowX)) {
-        bad.push({ tag: el.tagName, text: (el.textContent || '').trim().slice(0, 40), over: el.scrollWidth - el.clientWidth })
-      }
+  await nav('settings')
+  await click('[data-testid="ui-theme-dark"]')
+  await wait(800)
+  const dark = (await js(`(() => {
+    const card = document.querySelector('[data-testid="settings-appearance"]')
+    const head = card?.querySelector('h2')
+    return {
+      body: getComputedStyle(document.body).backgroundColor,
+      card: card ? getComputedStyle(card).backgroundColor : '',
+      heading: head ? getComputedStyle(head).color : ''
     }
-    return bad.slice(0, 8)
-  })()`)) as { tag: string; text: string; over: number }[]
-  if (overflowing.length > 0) {
-    await add({
-      id: 'F-10',
-      area: 'Layout',
-      title: 'Text is clipped where it spills out of its box',
-      severity: 'low',
-      steps: 'View each tab at the default window size and look for clipped text',
-      expected: 'Long names truncate with an ellipsis instead of spilling',
-      actual: overflowing.map((o) => `${o.tag} "${o.text}" overflows by ${o.over}px`).join('; '),
-      shot: await shot('F-10-overflow')
+  })()`)) as { body: string; card: string; heading: string }
+
+  const parse = (c: string) => (c.match(/\d+/g) ?? ['0', '0', '0']).slice(0, 3).map(Number)
+  const lum = (v: number[]) => {
+    const [r, g, b] = v.map((x) => {
+      const s = x / 255
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
     })
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
   }
-
-  // narrow window: the app must stay usable at its own minimum size
-  const original = win.getBounds()
-  win.setBounds({ ...original, width: 1100, height: 700 })
-  await wait(700)
-  const narrow = (await js(`({
-    horizontalScroll: document.querySelector('main')?.scrollWidth > document.querySelector('main')?.clientWidth,
-    buttonsVisible: [...document.querySelectorAll('main button')].filter(b => b.getBoundingClientRect().width > 0).length
-  })`)) as { horizontalScroll: boolean; buttonsVisible: number }
-  const narrowShot = await shot('F-11-narrow-window')
-  win.setBounds(original)
-  await wait(400)
-  if (narrow.horizontalScroll) {
-    await add({
-      id: 'F-11',
-      area: 'Layout',
-      title: 'At the minimum window size the workspace scrolls sideways',
-      severity: 'medium',
-      steps: 'Resize the window to 1100 × 700 (the smallest it allows)',
-      expected: 'Content reflows; nothing is hidden behind a sideways scroll',
-      actual: 'The main area is wider than the window and scrolls horizontally',
-      shot: narrowShot
-    })
+  const contrast = (a: string, b: string) => {
+    const [hi, lo] = [lum(parse(a)), lum(parse(b))].sort((x, y) => y - x)
+    return (hi + 0.05) / (lo + 0.05)
   }
-
-  /* ------------------------------------------------------------------ 8. destructive action */
-
-  const resetBefore = (await js(`window.factooooo.maintenance.history(500).then(h => h.length)`)) as number
-  await js(
-    `[...document.querySelectorAll('button')].find(b => b.textContent?.includes('Reset demo data'))?.click()`
-  )
-  await wait(1400)
-  const resetAfter = (await js(`window.factooooo.maintenance.history(500).then(h => h.length)`)) as number
-  const dialogSeen = (await js(`!!document.querySelector('[role="dialog"], [role="alertdialog"]')`)) as boolean
-  if (!dialogSeen && resetAfter !== resetBefore) {
+  const ratio = contrast(dark.heading, dark.card || dark.body)
+  if (ratio < 4.5) {
     await add({
-      id: 'F-12',
-      area: 'Data',
-      title: 'Reset demo data wipes the database on a single click, with no confirmation',
+      id: 'F-18',
+      area: 'Accessibility',
+      title: 'Dark mode text falls below a readable contrast ratio',
       severity: 'high',
-      steps: 'Scroll to the bottom of the workspace → click Reset demo data',
-      expected: 'A confirmation step, or an undo, before history is destroyed',
-      actual: `History went from ${resetBefore} to ${resetAfter} rows immediately`,
-      shot: await shot('F-12-reset-no-confirm')
+      steps: 'Settings → Appearance → Dark',
+      expected: 'Body text at least 4.5:1 against its background',
+      actual: `${ratio.toFixed(2)}:1 (${dark.heading} on ${dark.card || dark.body})`,
+      shot: await shot('F-18-dark-contrast')
     })
   }
-  if (dialogSeen) {
-    // Leave the app as we found it, and prove the dialog can be dismissed.
-    await js(
-      `[...document.querySelectorAll('[data-testid="reset-dialog"] button')].find(b => /Keep|Cancel/i.test(b.textContent || ''))?.click()`
-    )
-    await wait(400)
-    const dismissed = (await js(`!document.querySelector('[data-testid="reset-dialog"]')`)) as boolean
-    if (!dismissed) {
-      await add({
-        id: 'F-15',
-        area: 'Data',
-        title: 'The reset confirmation cannot be dismissed',
-        severity: 'critical',
-        steps: 'Click Reset demo data, then choose "Keep my data"',
-        expected: 'The dialog closes and nothing is deleted',
-        actual: 'The dialog stayed open',
-        shot: await shot('F-15-reset-stuck')
-      })
-    }
-  }
+  await click('[data-testid="ui-theme-light"]')
+  await wait(500)
 
-  /* ------------------------------------------------------------------ 9. keyboard reachability */
+  /* ---- 12. smallest window */
+  step = 'smallest window'
+
+  const [w, h] = win.getContentSize()
+  win.setContentSize(1100, 700)
+  await wait(1000)
+  const overflow = (await js(`(() => {
+    const main = document.querySelector('main')
+    return {
+      page: document.documentElement.scrollWidth > window.innerWidth + 2,
+      main: main ? main.scrollWidth > main.clientWidth + 4 : false
+    }
+  })()`)) as { page: boolean; main: boolean }
+  if (overflow.page || overflow.main) {
+    await add({
+      id: 'F-19',
+      area: 'Visual',
+      title: 'The window scrolls sideways at the smallest supported size',
+      severity: 'medium',
+      steps: 'Resize the window to 1100 × 700',
+      expected: 'Content fits; wide tables scroll inside their own area',
+      actual: `page scroll ${overflow.page}, main scroll ${overflow.main}`,
+      shot: await shot('F-19-window-overflow')
+    })
+  }
+  win.setContentSize(w, h)
+  await wait(600)
+
+  /* ---- 13. keyboard focus */
+  step = 'keyboard focus'
 
   await js(`document.activeElement?.blur()`)
-  const focusables = (await js(`document.querySelectorAll('button, input, select, a[href], [tabindex]:not([tabindex="-1"])').length`)) as number
-  const withOutline = (await js(`(() => {
-    const b = document.querySelector('main button')
-    if (!b) return false
-    b.focus()
-    const s = getComputedStyle(b)
-    return (s.outlineStyle !== 'none' && s.outlineWidth !== '0px') || s.boxShadow !== 'none'
-  })()`)) as boolean
+  // Walk the tab order the way a keyboard user does, asking at each stop whether there is a visible ring.
+  // Checking only the first stop measured where focus happened to land, not whether focus is visible.
+  let ringSeen = 0
+  let stops = 0
+  for (let i = 0; i < 12; i++) {
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' })
+    win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' })
+    await wait(120)
+    const state = (await js(`(() => {
+      const el = document.activeElement
+      if (!el || el === document.body) return { stop: false, ring: false }
+      const cs = getComputedStyle(el)
+      return { stop: true, ring: (cs.outlineStyle !== 'none' && cs.outlineWidth !== '0px') || cs.boxShadow !== 'none' }
+    })()`)) as { stop: boolean; ring: boolean }
+    if (state.stop) stops++
+    if (state.ring) ringSeen++
+  }
+  if (stops > 0) console.log(`[dogfood] keyboard: ${ringSeen} of ${stops} stops showed a focus ring`)
+  const withOutline = stops === 0 ? true : ringSeen > 0
   if (!withOutline) {
     await add({
-      id: 'F-13',
+      id: 'F-20',
       area: 'Accessibility',
       title: 'Buttons give no visible indication when reached by keyboard',
       severity: 'medium',
-      steps: 'Press Tab until a button is focused and look at it',
-      expected: 'A visible focus ring, so keyboard users can see where they are',
-      actual: `${focusables} focusable controls, but the first main button shows no focus styling`,
-      shot: await shot('F-13-no-focus-ring')
+      steps: 'Press Tab until a button in the content area is focused',
+      expected: 'A visible focus ring',
+      actual: 'No focus styling on the first main button',
+      shot: await shot('F-20-no-focus-ring')
     })
   }
 
-  /* ------------------------------------------------------------------ 10. console health */
+  /* ---- 14. console health */
+  step = 'console health'
 
   const finalErrors = await errors()
   if (finalErrors.length > 0) {
     await add({
-      id: 'F-14',
+      id: 'F-21',
       area: 'Console',
       title: 'The app logs errors during normal use',
       severity: 'medium',
-      steps: 'Walk the four tabs and run a few searches',
+      steps: 'Walk every screen, run searches, export a report',
       expected: 'A quiet console; errors only when something is genuinely wrong',
       actual: finalErrors.slice(0, 4).join(' | ').slice(0, 300)
+    })
+  }
+
+  } catch (err) {
+    console.error(`[dogfood] crashed at step "${step}":`, err)
+    findings.push({
+      id: 'F-99',
+      area: 'Harness',
+      title: `The exploratory pass itself failed at: ${step}`,
+      severity: 'medium',
+      steps: 'Run --dogfood',
+      expected: 'Every probe runs',
+      actual: err instanceof Error ? err.stack ?? err.message : String(err),
+      console: []
     })
   }
 
