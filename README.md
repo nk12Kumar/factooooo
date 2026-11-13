@@ -24,8 +24,9 @@ visible in the sidebar but **disabled**, parked until the maintenance workflow i
 | Collapsible sidebar, disabled roadmap entries that do not navigate | self-test clicks one and asserts the route does not change |
 | Portable exe + one-click installer | built and launched, DB path verified per packaging mode |
 
-`npm run verify` runs all of it: typecheck → build → launch the real app → drive the real renderer
-→ exits non-zero on any failure. Current result: **22/22 checks passing**.
+`npm run verify` runs all of it: typecheck → **28 unit tests** → build → **26 UI checks**, and exits
+non-zero on any failure. CI runs the first three on every push; the UI checks need a real window and
+run locally (and against the packaged binary before a release).
 
 ## Guide assistant
 
@@ -90,21 +91,40 @@ its plans staying calendar-based until you convert them.
 src/
   main/
     index.ts          window lifecycle, IPC registration, test modes
+    ipc/validate.ts   argument validation at every IPC boundary
+    lib/dates.ts      one date implementation (UTC calendar days)
+    lib/log.ts        rotating JSONL log, no dependency
     db/driver.ts      typed wrapper over node:sqlite
-    db/schema.ts      tables + indexes, all with source columns
+    db/schema.ts      tables, indexes, user_version migrations
     db/seed.ts        deterministic demonstration dataset
     db/maintenance.ts queries: schedule, assets, history, KPIs, completion
-    db/guides.ts      guide search: tokenising, synonyms, scoring, citations
+    db/guides.ts      guide search: TF-IDF vectors, synonyms, citations
     db/guides-seed.ts the bundled maintenance guides
-    selftest.ts       automated UI test (22 checks)
+    db/ask.ts         question engine: intent, scope, window, SQL, disclosure
+    selftest.ts       automated UI test (26 checks)
   preload/            contextBridge — the only main⇄renderer surface
   renderer/src/
-    pages/Maintenance.tsx      the workspace: KPIs, tabs, schedule, actions
-    components/GuidePalette.tsx Ctrl+K guide assistant
-    components/                Sidebar (active + disabled roadmap), TitleBar, StatusStrip
-    lib/modules.ts          what is active and what is parked
+    pages/Maintenance.tsx      page shell: header, KPIs, tabs, filters
+    components/maintenance/    ScheduleList, AssetsTable, HistoryTable, StateChip, Kpi
+    components/GuidePalette.tsx Ctrl+K assistant (lazy-loaded)
+    components/ErrorBoundary.tsx recoverable failures
+    hooks/                     useMaintenance (data), useSystemInfo
+    lib/format.ts              display formatting
+    lib/modules.ts             what is active and what is parked
   shared/types.ts     IPC contract types shared by both processes
 ```
+
+## Engineering notes
+
+- **Tests**: 28 unit tests (vitest) cover the ranker, the query engine and the maintenance SQL against
+  an in-memory database; 26 UI checks drive the real window and are re-run against the packaged binary.
+- **CI**: `.github/workflows/verify.yml` runs typecheck, tests and build on push.
+- **Logging**: `logs/app.log` next to the database, JSONL, rotated at 2 MB.
+- **Migrations**: `PRAGMA user_version`; additive changes are guarded and existing rows preserved.
+- **Security**: `contextIsolation` on, `nodeIntegration` off, CSP narrows `connect-src` to 'self' in
+  packaged builds, every IPC argument validated.
+- **Decisions**: `docs/adr/0001-local-first-sqlite.md` explains why there is no server and no native
+  module.
 
 ## Commands
 
