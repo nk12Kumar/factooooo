@@ -18,7 +18,10 @@ const api: FactoooooApi = {
   },
   report: {
     todaySheet: () => ipcRenderer.invoke('report:today-sheet'),
-    labels: () => ipcRenderer.invoke('report:labels')
+    labels: () => ipcRenderer.invoke('report:labels'),
+    month: (year: number, month: number) => ipcRenderer.invoke('report:month', year, month),
+    export: (kind: 'pdf' | 'excel', targetPath?: string) =>
+      ipcRenderer.invoke('report:export', kind, targetPath)
   },
   parts: {
     list: () => ipcRenderer.invoke('parts:list')

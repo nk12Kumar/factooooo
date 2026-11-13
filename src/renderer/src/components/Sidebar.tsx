@@ -1,4 +1,12 @@
-import { CalendarDays, ChevronsLeft, ChevronsRight, ClipboardList, LayoutDashboard, Lock } from 'lucide-react'
+import {
+  BarChart3,
+  CalendarDays,
+  ChevronsLeft,
+  ChevronsRight,
+  ClipboardList,
+  LayoutDashboard,
+  Lock
+} from 'lucide-react'
 import { PRIMARY, LATER } from '@/lib/modules'
 import { useUi } from '@/store/ui'
 
@@ -27,17 +35,14 @@ function Logo({ collapsed }: { collapsed: boolean }) {
   )
 }
 
-export type View = 'dashboard' | 'tasks' | 'calendar' | 'legacy'
+export type View = 'dashboard' | 'tasks' | 'calendar' | 'reports' | 'legacy'
 
 export default function Sidebar({ view, onView }: { view: View; onView: (next: View) => void }) {
   const collapsed = useUi((s) => s.sidebarCollapsed)
   const toggle = useUi((s) => s.toggleSidebar)
   const Primary = PRIMARY.icon
 
-  const upcoming: { id: string; label: string }[] = [
-    { id: 'reports', label: 'Reports' },
-    { id: 'settings', label: 'Settings' }
-  ]
+  const upcoming: { id: string; label: string }[] = [{ id: 'settings', label: 'Settings' }]
 
   const item = (active: boolean, collapsedItem: boolean) =>
     [
@@ -99,6 +104,21 @@ export default function Sidebar({ view, onView }: { view: View; onView: (next: V
           )}
           <CalendarDays size={15} strokeWidth={1.9} className="shrink-0" />
           {!collapsed && <span className="truncate">Calendar</span>}
+        </button>
+
+        <button
+          type="button"
+          data-nav-reports="true"
+          aria-current={view === 'reports' ? 'page' : undefined}
+          onClick={() => onView('reports')}
+          title={collapsed ? 'Reports' : undefined}
+          className={item(view === 'reports', collapsed)}
+        >
+          {view === 'reports' && (
+            <span className="absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-r bg-teal" />
+          )}
+          <BarChart3 size={15} strokeWidth={1.9} className="shrink-0" />
+          {!collapsed && <span className="truncate">Reports</span>}
         </button>
 
         <ul className="mt-0.5 space-y-0.5">

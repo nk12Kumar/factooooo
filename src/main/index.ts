@@ -15,6 +15,8 @@ import { currentTechnician, getSettings, setTechnician } from './db/settings'
 import { looksLikeOurDatabase, restoreBackup, saveBackup, suggestedBackupName } from './lib/backup'
 import { buildTodaySheet } from './reports/today-sheet'
 import { buildLabelSheet } from './reports/labels'
+import { monthlyReport } from './db/report'
+import { buildReportHtml, buildWorkbook } from './reports/report-export'
 import { isOwnPhoto, photosDir, storePhoto } from './lib/photos'
 import { listParts, partsForPlan } from './db/parts'
 import {
@@ -371,6 +373,56 @@ function registerIpc() {
   ipcMain.handle('tasks:technicians', () => listTechnicians(db()))
   ipcMain.handle('tasks:categories', () => listCategories(db()))
   ipcMain.handle('tasks:by-machine', () => statusByMachine(db()))
+
+  ipcMain.handle('report:month', (_e, year: number, month: number) =>
+    monthlyReport(db(), intArg(year, 'year', { min: 2000, max: 2100 }), intArg(month, 'month', { min: 0, max: 11 }))
+  )
+
+  ipcMain.handle('report:export', async (_e, kind: string, targetPath?: string) => {
+    const report = monthlyReport(db(), new Date().getUTCFullYear(), new Date().getUTCMonth())
+    const month = monthlyReport(db(), report.year, report.month)
+    const technician = currentTechnician(db())
+    const isExcel = kind === 'excel'
+    const suggested = `maintenance-report-${month.year}-${String(month.month + 1).padStart(2, '0')}.${isExcel ? 'xlsx' : 'pdf'}`
+
+    let target = typeof targetPath === 'string' && targetPath.length > 0 ? targetPath : null
+    if (!target) {
+      const choice = await dialog.showSaveDialog(mainWindow!, {
+        title: isExcel ? 'Save the report as a spreadsheet' : 'Save the report as a PDF',
+        defaultPath: join(app.getPath('documents'), suggested),
+        filters: [isExcel ? { name: 'Excel workbook', extensions: ['xlsx'] } : { name: 'PDF', extensions: ['pdf'] }]
+      })
+      if (choice.canceled || !choice.filePath) return { ok: false, cancelled: true }
+      target = choice.filePath
+    }
+
+    try {
+      if (isExcel) {
+        const buffer = await buildWorkbook(month, technician)
+        writeFileSync(target, buffer)
+        logEvent('info', 'report exported', { kind: 'excel', path: target, bytes: buffer.length })
+        if (!targetPath) await shell.openPath(target)
+        return { ok: true, path: target, bytes: buffer.length }
+      }
+
+      const html = buildReportHtml(month, technician)
+      const printer = new BrowserWindow({ show: false, width: 900, height: 1200 })
+      try {
+        await printer.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+        const pdf = await printer.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
+        writeFileSync(target, pdf)
+        logEvent('info', 'report exported', { kind: 'pdf', path: target, bytes: pdf.length })
+        if (!targetPath) await shell.openPath(target)
+        return { ok: true, path: target, bytes: pdf.length }
+      } finally {
+        printer.destroy()
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      logEvent('error', 'report export failed', { kind, error: message })
+      return { ok: false, error: message }
+    }
+  })
 
   ipcMain.handle('parts:list', () => listParts(db()))
   ipcMain.handle('maintenance:plan-parts', (_e, planId: number) =>
