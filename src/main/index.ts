@@ -367,7 +367,12 @@ function registerIpc() {
       status: stringArg(raw.status, 'status', 20) as never,
       progress: Number(raw.progress ?? 0),
       remarks: optionalStringArg(raw.remarks, 'remarks', 1000),
-      delayReason: optionalStringArg(raw.delayReason, 'delayReason', 500)
+      delayReason: optionalStringArg(raw.delayReason, 'delayReason', 500),
+      parts: Array.isArray(raw.parts)
+        ? (raw.parts as { partId: unknown; qty: unknown }[])
+            .map((p) => ({ partId: intArg(p.partId, 'partId', { min: 1 }), qty: Number(p.qty) }))
+            .filter((p) => Number.isFinite(p.qty) && p.qty > 0)
+        : undefined
     })
   })
   ipcMain.handle('tasks:remove', (_e, id: number) => deleteTask(db(), intArg(id, 'id', { min: 1 })))

@@ -236,6 +236,16 @@ export interface Category {
   colour: string
 }
 
+export interface TaskPartRow {
+  partId: number
+  code: string
+  name: string
+  unit: string
+  qty: number
+  onHand: number
+  enough: boolean
+}
+
 export interface TaskRow {
   id: number
   machineId: number
@@ -259,6 +269,10 @@ export interface TaskRow {
   remarks: string | null
   delayReason: string | null
   updatedAt: string
+  /** path inside the app's photo folder, or null */
+  photoPath: string | null
+  /** parts this task is expected to consume */
+  parts: TaskPartRow[]
   /** derived: planned finish has passed and the task is not completed */
   overdue: boolean
 }
@@ -279,6 +293,7 @@ export interface TaskInput {
   progress: number
   remarks?: string | null
   delayReason?: string | null
+  parts?: { partId: number; qty: number }[]
 }
 
 export interface MachineLine {

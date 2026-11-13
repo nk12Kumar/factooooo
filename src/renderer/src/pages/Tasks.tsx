@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Loader2, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
-import type { Category, CurrentUser, Machine, TaskInput, TaskRow, Technician } from '@shared/types'
+import type { Category, CurrentUser, Machine, PartRow, TaskInput, TaskRow, Technician } from '@shared/types'
 import { fmtDate } from '@/lib/format'
 
 /**
@@ -67,6 +67,7 @@ function TaskDialog({
   machines,
   technicians,
   categories,
+  storeParts,
   onClose,
   onSaved
 }: {
@@ -74,10 +75,16 @@ function TaskDialog({
   machines: Machine[]
   technicians: Technician[]
   categories: Category[]
+  storeParts: PartRow[]
   onClose: () => void
   onSaved: () => void
 }) {
   const [form, setForm] = useState<TaskInput>(initial)
+  const partQty = (partId: number) => form.parts?.find((p) => p.partId === partId)?.qty ?? 0
+  const setPartQty = (partId: number, qty: number) => {
+    const rest = (form.parts ?? []).filter((p) => p.partId !== partId)
+    set('parts', qty > 0 ? [...rest, { partId, qty }] : rest)
+  }
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -284,6 +291,34 @@ function TaskDialog({
           )}
 
           <div className="col-span-2">
+            <Field label="Spare parts used" hint="Deducted from stock when the task is marked completed">
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-md border border-slate-200 p-2">
+                {storeParts.length === 0 && (
+                  <span className="col-span-2 text-[11.5px] text-slate-500">The store list is empty.</span>
+                )}
+                {storeParts.map((part) => (
+                  <label key={part.id} className="flex items-center gap-2 text-[11.5px] text-slate-700">
+                    <span className="num w-[64px] shrink-0 font-medium text-slate-800">{part.code}</span>
+                    <span className="min-w-0 flex-1 truncate">{part.name}</span>
+                    <span className={`num w-[54px] shrink-0 text-right ${part.low ? 'text-amber-600' : 'text-slate-500'}`}>
+                      {part.onHand} {part.unit}
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={1}
+                      value={partQty(part.id)}
+                      onChange={(e) => setPartQty(part.id, Number(e.target.value) || 0)}
+                      data-testid={`task-part-${part.code}`}
+                      className="w-[52px] rounded border border-slate-300 px-1 py-0.5 text-right text-[11.5px] focus:border-sky-400 focus:outline-none"
+                    />
+                  </label>
+                ))}
+              </div>
+            </Field>
+          </div>
+
+          <div className="col-span-2">
             <Field label="Description">
               <textarea
                 rows={2}
@@ -336,6 +371,7 @@ export default function Tasks({ user }: { user?: CurrentUser | null }) {
   const [machines, setMachines] = useState<Machine[]>([])
   const [technicians, setTechnicians] = useState<Technician[]>([])
   const [categories, setCategories] = useState<Category[]>([])
+  const [storeParts, setStoreParts] = useState<PartRow[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -374,6 +410,7 @@ export default function Tasks({ user }: { user?: CurrentUser | null }) {
     void window.factooooo.tasks.machines().then(setMachines)
     void window.factooooo.tasks.technicians().then(setTechnicians)
     void window.factooooo.tasks.categories().then(setCategories)
+    void window.factooooo.parts.list().then(setStoreParts)
   }, [])
 
   useEffect(() => {
@@ -546,6 +583,11 @@ export default function Tasks({ user }: { user?: CurrentUser | null }) {
                           {task.categoryName}
                         </span>
                       )}
+                      {task.parts.length > 0 && (
+                        <span className="num rounded bg-slate-100 px-1 text-[9.5px] text-slate-600">
+                          {task.parts.length} part{task.parts.length === 1 ? '' : 's'}
+                        </span>
+                      )}
                       {task.delayReason && (
                         <span className="truncate text-[10px] text-red-600" title={task.delayReason}>
                           {task.delayReason}
@@ -647,6 +689,7 @@ export default function Tasks({ user }: { user?: CurrentUser | null }) {
           machines={machines}
           technicians={technicians}
           categories={categories}
+          storeParts={storeParts}
           onClose={() => setEditing(null)}
           onSaved={() => void load()}
         />
