@@ -15,7 +15,8 @@ const api: FactoooooApi = {
   },
   data: {
     backup: () => ipcRenderer.invoke('data:backup'),
-    restore: () => ipcRenderer.invoke('data:restore')
+    restore: () => ipcRenderer.invoke('data:restore'),
+    location: () => ipcRenderer.invoke('data:location')
   },
   report: {
     todaySheet: () => ipcRenderer.invoke('report:today-sheet'),
@@ -41,6 +42,7 @@ const api: FactoooooApi = {
     remove: (id: number) => ipcRenderer.invoke('tasks:remove', id),
     machines: () => ipcRenderer.invoke('tasks:machines'),
     technicians: () => ipcRenderer.invoke('tasks:technicians'),
+    machineHistory: (machineId: number) => ipcRenderer.invoke('tasks:machine-history', machineId),
     categories: () => ipcRenderer.invoke('tasks:categories'),
     byMachine: () => ipcRenderer.invoke('tasks:by-machine')
   },

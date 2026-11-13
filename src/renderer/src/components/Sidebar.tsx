@@ -7,7 +7,8 @@ import {
   ChevronsRight,
   ClipboardList,
   LayoutDashboard,
-  Lock
+  Lock,
+  Wrench
 } from 'lucide-react'
 import { PRIMARY, LATER } from '@/lib/modules'
 import type { CurrentUser } from '@shared/types'
@@ -38,7 +39,7 @@ function Logo({ collapsed }: { collapsed: boolean }) {
   )
 }
 
-export type View = 'dashboard' | 'tasks' | 'calendar' | 'reports' | 'settings' | 'legacy'
+export type View = 'dashboard' | 'tasks' | 'machines' | 'calendar' | 'reports' | 'settings' | 'legacy'
 
 export default function Sidebar({
   view,
@@ -114,6 +115,21 @@ export default function Sidebar({
           )}
           <ClipboardList size={15} strokeWidth={1.9} className="shrink-0" />
           {!collapsed && <span className="truncate">Tasks</span>}
+        </button>
+
+        <button
+          type="button"
+          data-nav-machines="true"
+          aria-current={view === 'machines' ? 'page' : undefined}
+          onClick={() => onView('machines')}
+          title={collapsed ? 'Machines' : undefined}
+          className={item(view === 'machines', collapsed)}
+        >
+          {view === 'machines' && (
+            <span className="absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-r bg-teal" />
+          )}
+          <Wrench size={15} strokeWidth={1.9} className="shrink-0" />
+          {!collapsed && <span className="truncate">Machines</span>}
         </button>
 
         <button

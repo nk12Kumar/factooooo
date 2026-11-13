@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Check, Pencil, Plus, Trash2, UserCheck, Wrench, X } from 'lucide-react'
+import { Check, Database, Download, Pencil, Plus, Trash2, Upload, UserCheck, Wrench, X } from 'lucide-react'
 import type { Category, Machine, Technician } from '@shared/types'
 
 /**
@@ -25,6 +25,8 @@ export default function Settings() {
   const [technician, setTechnician] = useState('Operator')
   const [draft, setDraft] = useState<Draft | null>(null)
   const [message, setMessage] = useState<string | null>(null)
+  const [where, setWhere] = useState<{ dir: string; db: string; bytes: number } | null>(null)
+  const [restoring, setRestoring] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -42,8 +44,34 @@ export default function Settings() {
   }, [])
 
   useEffect(() => {
+    void window.factooooo.data.location().then(setWhere)
     void load()
   }, [load])
+
+  const doBackup = async () => {
+    setError(null)
+    setMessage(null)
+    try {
+      const res = await window.factooooo.data.backup()
+      if (res.ok) setMessage(`Backup saved: ${res.path}`)
+      else if (!res.cancelled) setError(res.error ?? 'The backup could not be written.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const doRestore = async () => {
+    setError(null)
+    setMessage(null)
+    setRestoring(false)
+    try {
+      const res = await window.factooooo.data.restore()
+      if (res.ok) setMessage('Restored. The app is restarting with the backup.')
+      else if (!res.cancelled) setError(res.error ?? 'The backup could not be restored.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
 
   const saveTechnicianName = async () => {
     const next = await window.factooooo.settings.setTechnician(technician)
@@ -129,6 +157,68 @@ export default function Settings() {
             <Check size={12} /> Save name
           </button>
         </div>
+      </section>
+
+      {/* where the data lives, and how to keep a copy */}
+      <section className="mt-4 rounded-xl bg-white p-4 ring-1 ring-slate-200" data-testid="settings-data">
+        <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900">
+          <Database size={13} className="text-slate-400" /> Your data
+        </h2>
+        <p className="mt-0.5 text-[11.5px] text-slate-500">
+          Everything is stored in one file on this computer. Nothing is sent anywhere.
+        </p>
+        <div className="mt-2 rounded-md bg-slate-50 px-2.5 py-2">
+          <div className="text-[10px] uppercase tracking-[0.1em] text-slate-500">File</div>
+          <div className="num mt-0.5 select-all break-all text-[11px] text-slate-800" data-testid="settings-data-path">
+            {where?.db ?? '…'}
+          </div>
+          {where && (
+            <div className="num mt-0.5 text-[10.5px] text-slate-500">
+              {Math.max(1, Math.round(where.bytes / 1024))} KB · updated as you work
+            </div>
+          )}
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => void doBackup()}
+            data-testid="settings-backup"
+            className="flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-slate-800"
+          >
+            <Download size={12} /> Back up now
+          </button>
+          <button
+            onClick={() => setRestoring(true)}
+            data-testid="settings-restore"
+            className="flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-1.5 text-[12px] font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Upload size={12} /> Restore a backup
+          </button>
+          <span className="text-[11px] text-slate-500">A backup is a single file you can copy to a USB stick.</span>
+        </div>
+
+        {restoring && (
+          <div role="dialog" className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2">
+            <p className="text-[12px] font-medium text-amber-900">Replace everything with the backup?</p>
+            <p className="mt-0.5 text-[11.5px] text-amber-800">
+              The current data is copied to a dated file first, then the app restarts with the backup.
+            </p>
+            <div className="mt-1.5 flex gap-2">
+              <button
+                onClick={() => void doRestore()}
+                data-testid="settings-restore-confirm"
+                className="rounded bg-amber-700 px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-amber-800"
+              >
+                Restore and restart
+              </button>
+              <button
+                onClick={() => setRestoring(false)}
+                className="rounded border border-amber-400 px-2.5 py-1 text-[11.5px] text-amber-900 hover:bg-amber-100"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* machines */}
