@@ -69,6 +69,7 @@ function DataCard({ data }: { data: AskAnswer }) {
 export default function GuidePalette() {
   const open = useUi((s) => s.paletteOpen)
   const scope = useUi((s) => s.paletteScope)
+  const seed = useUi((s) => s.paletteSeed)
   const close = useUi((s) => s.closePalette)
   const focusOn = useUi((s) => s.focusOn)
 
@@ -83,17 +84,17 @@ export default function GuidePalette() {
   const [loading, setLoading] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  // reset when opened, honour an incoming machine scope
+  // reset when opened, honour an incoming machine scope and a seeded question
   useEffect(() => {
     if (!open) return
     setAssetTag(scope ?? null)
-    setQuery('')
+    setQuery(seed ?? '')
     setAnswer(null)
     setData(null)
     setHits([])
     setFailure(null)
     setTimeout(() => inputRef.current?.focus(), 30)
-  }, [open, scope])
+  }, [open, scope, seed])
 
   useEffect(() => {
     if (!open) return
