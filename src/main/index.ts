@@ -104,7 +104,7 @@ function systemInfo() {
     app: {
       name: 'Factooooo',
       version: app.getVersion(),
-      stage: 'Planned Maintenance',
+      stage: 'Maintenance Management',
       isDev,
       bootedAt
     },
@@ -345,7 +345,11 @@ function registerIpc() {
     const raw = (input ?? {}) as Record<string, unknown>
     return saveTask(db(), {
       id: raw.id === undefined || raw.id === null ? undefined : intArg(raw.id, 'id', { min: 1 }),
-      machineId: intArg(raw.machineId, 'machineId', { min: 1 }),
+      // A missing machine is an ordinary user mistake; let the domain layer answer in plain words
+      // instead of the IPC validator throwing a protocol-sounding error at the user.
+      machineId: raw.machineId === undefined || raw.machineId === null || Number(raw.machineId) === 0
+        ? 0
+        : intArg(raw.machineId, 'machineId', { min: 1 }),
       categoryId: raw.categoryId === undefined || raw.categoryId === null ? null : intArg(raw.categoryId, 'categoryId', { min: 1 }),
       technicianId:
         raw.technicianId === undefined || raw.technicianId === null ? null : intArg(raw.technicianId, 'technicianId', { min: 1 }),

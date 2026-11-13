@@ -1,4 +1,4 @@
-import { ChevronsLeft, ChevronsRight, LayoutDashboard, Lock } from 'lucide-react'
+import { ChevronsLeft, ChevronsRight, ClipboardList, LayoutDashboard, Lock } from 'lucide-react'
 import { PRIMARY, LATER } from '@/lib/modules'
 import { useUi } from '@/store/ui'
 
@@ -19,7 +19,7 @@ function Logo({ collapsed }: { collapsed: boolean }) {
         <div className="min-w-0">
           <div className="text-[13px] font-semibold leading-none tracking-[0.16em] text-ink">FACTOOOOO</div>
           <div className="mt-1 text-[9.5px] font-medium uppercase leading-none tracking-[0.18em] text-ink-mute">
-            Maintenance Suite
+            Maintenance Management
           </div>
         </div>
       )}
@@ -27,7 +27,7 @@ function Logo({ collapsed }: { collapsed: boolean }) {
   )
 }
 
-export type View = 'dashboard' | 'legacy'
+export type View = 'dashboard' | 'tasks' | 'legacy'
 
 export default function Sidebar({ view, onView }: { view: View; onView: (next: View) => void }) {
   const collapsed = useUi((s) => s.sidebarCollapsed)
@@ -35,7 +35,6 @@ export default function Sidebar({ view, onView }: { view: View; onView: (next: V
   const Primary = PRIMARY.icon
 
   const upcoming: { id: string; label: string }[] = [
-    { id: 'tasks', label: 'Tasks' },
     { id: 'calendar', label: 'Calendar' },
     { id: 'reports', label: 'Reports' },
     { id: 'settings', label: 'Settings' }
@@ -71,6 +70,21 @@ export default function Sidebar({ view, onView }: { view: View; onView: (next: V
           )}
           <LayoutDashboard size={15} strokeWidth={1.9} className="shrink-0" />
           {!collapsed && <span className="truncate">Dashboard</span>}
+        </button>
+
+        <button
+          type="button"
+          data-nav-tasks="true"
+          aria-current={view === 'tasks' ? 'page' : undefined}
+          onClick={() => onView('tasks')}
+          title={collapsed ? 'Tasks' : undefined}
+          className={item(view === 'tasks', collapsed)}
+        >
+          {view === 'tasks' && (
+            <span className="absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-r bg-teal" />
+          )}
+          <ClipboardList size={15} strokeWidth={1.9} className="shrink-0" />
+          {!collapsed && <span className="truncate">Tasks</span>}
         </button>
 
         <ul className="mt-0.5 space-y-0.5">
