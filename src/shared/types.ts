@@ -60,6 +60,7 @@ export interface FactoooooApi {
   data: {
     backup: () => Promise<FileResult>
     restore: () => Promise<FileResult>
+    location: () => Promise<{ dir: string; db: string; bytes: number }>
   }
   report: {
     todaySheet: () => Promise<FileResult>
@@ -83,6 +84,7 @@ export interface FactoooooApi {
     remove: (id: number) => Promise<{ ok: boolean; error?: string }>
     machines: () => Promise<Machine[]>
     technicians: () => Promise<Technician[]>
+    machineHistory: (machineId: number) => Promise<MachineRecord | null>
     categories: () => Promise<Category[]>
     byMachine: () => Promise<{ code: string; name: string; total: number; completed: number; overdue: number }[]>
   }
@@ -235,6 +237,35 @@ export interface Category {
   id: number
   name: string
   colour: string
+}
+
+export interface MachineHistoryStats {
+  total: number
+  completed: number
+  inProgress: number
+  notStarted: number
+  delayed: number
+  overdue: number
+  open: number
+  completionRate: number
+  lastCompletedAt: string | null
+  /** days between planned finish and actual finish, averaged over completed work */
+  averageSlipDays: number | null
+}
+
+export interface MachineHistoryPart {
+  code: string
+  name: string
+  unit: string
+  qty: number
+  lastAt: string
+}
+
+export interface MachineRecord {
+  machine: Machine
+  tasks: TaskRow[]
+  stats: MachineHistoryStats
+  parts: MachineHistoryPart[]
 }
 
 export interface TaskPartRow {

@@ -3,6 +3,7 @@ import type {
   Category,
   DashboardData,
   Machine,
+  MachineRecord,
   TaskInput,
   TaskRow,
   Technician
@@ -414,4 +415,74 @@ export function statusByMachine(db: Db): { code: string; name: string; total: nu
        GROUP BY m.id ORDER BY m.code`
     )
     .all() as { code: string; name: string; total: number; completed: number; overdue: number }[]
+}
+
+/**
+ * Everything that has ever happened to one machine.
+ *
+ * The counts are derived from the same task rows the screen lists, so a history page cannot claim four
+ * completions while showing three. That was the whole reason overdue is derived rather than stored.
+ */
+const dayNumber = (iso: string): number => {
+  const [y, m, d] = iso.split('-').map(Number)
+  return Date.UTC(y, (m ?? 1) - 1, d ?? 1) / 86_400_000
+}
+
+export function machineHistory(db: Db, machineId: number): MachineRecord | null {
+  const machine = db
+    .prepare('SELECT id, code, name, line, location, criticality FROM machines WHERE id = ?')
+    .get(machineId) as Machine | undefined
+  if (!machine) return null
+
+  const tasks = listTasks(db, { machineId })
+
+  const completed = tasks.filter((t) => t.status === 'completed')
+  const slips = completed
+    .filter((t) => t.actualEnd)
+    .map((t) => dayNumber(t.actualEnd!) - dayNumber(t.plannedEnd))
+
+  const lastCompletedAt =
+    completed
+      .map((t) => t.actualEnd)
+      .filter((d): d is string => Boolean(d))
+      .sort()
+      .at(-1) ?? null
+
+  // Parts actually taken for this machine, summed across jobs.
+  const partRows = db
+    .prepare(
+      `SELECT p.code, p.name, p.unit, SUM(pu.qty) AS qty, MAX(pu.at) AS last_at
+       FROM part_usage pu
+       JOIN parts p ON p.id = pu.part_id
+       JOIN tasks t ON t.id = pu.task_id
+       WHERE t.machine_id = ?
+       GROUP BY p.id
+       ORDER BY qty DESC, p.code`
+    )
+    .all(machineId) as { code: string; name: string; unit: string; qty: number; last_at: string }[]
+
+  return {
+    machine,
+    tasks,
+    stats: {
+      total: tasks.length,
+      completed: completed.length,
+      inProgress: tasks.filter((t) => t.status === 'in_progress').length,
+      notStarted: tasks.filter((t) => t.status === 'not_started').length,
+      delayed: tasks.filter((t) => t.status === 'delayed').length,
+      overdue: tasks.filter((t) => t.overdue).length,
+      open: tasks.filter((t) => t.status !== 'completed').length,
+      completionRate: tasks.length === 0 ? 0 : Math.round((completed.length / tasks.length) * 1000) / 10,
+      lastCompletedAt,
+      averageSlipDays:
+        slips.length === 0 ? null : Math.round((slips.reduce((a, b) => a + b, 0) / slips.length) * 10) / 10
+    },
+    parts: partRows.map((r) => ({
+      code: r.code,
+      name: r.name,
+      unit: r.unit,
+      qty: r.qty,
+      lastAt: r.last_at
+    }))
+  }
 }

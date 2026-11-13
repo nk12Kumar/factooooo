@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync, statSync } from 'node:fs'
 import { probeSqlite, type SqliteProbe } from './db/probe'
 import { closeDb, getDb } from './db/database'
 import { getSummary, getSchedule, getAssets, getHistory, completePlan, getToday, deferPlan, skipPlan, recordMeterReading, annotateCompletion } from './db/maintenance'
@@ -31,7 +31,8 @@ import {
   listTechnicians,
   saveTask,
   statusByMachine,
-  type TaskFilter
+  type TaskFilter,
+  machineHistory
 } from './db/tasks'
 
 const isDev = !app.isPackaged
@@ -259,6 +260,22 @@ function registerIpc() {
     setTechnician(db(), stringArg(name, 'technician', 60))
   )
 
+  /**
+   * Where the data actually is. A user who cannot find their database cannot back it up, and telling
+   * them "in the app" is not an answer when the app is a single portable file they may move.
+   */
+  ipcMain.handle('data:location', () => {
+    const dir = dataDir()
+    const dbFile = join(dir, 'factooooo.db')
+    let bytes = 0
+    try {
+      bytes = statSync(dbFile).size
+    } catch {
+      bytes = 0
+    }
+    return { dir, db: dbFile, bytes }
+  })
+
   ipcMain.handle('data:backup', async () => {
     const choice = await dialog.showSaveDialog(mainWindow!, {
       title: 'Save a copy of your data',
@@ -384,6 +401,10 @@ function registerIpc() {
   })
   ipcMain.handle('tasks:remove', (_e, id: number) => deleteTask(db(), intArg(id, 'id', { min: 1 })))
   ipcMain.handle('tasks:machines', () => listMachines(db()))
+  ipcMain.handle('tasks:machine-history', (_e, machineId: number) =>
+    machineHistory(db(), intArg(machineId, 'machineId', { min: 1 }))
+  )
+
   ipcMain.handle('tasks:technicians', () => listTechnicians(db()))
   ipcMain.handle('tasks:categories', () => listCategories(db()))
   ipcMain.handle('tasks:by-machine', () => statusByMachine(db()))
@@ -653,11 +674,20 @@ function createWindow() {
         let failed = 0
         try {
           const checks = await runSelfTest(mainWindow!, selfTestDir)
+          let skipped = 0
           for (const c of checks) {
+            if (c.skipped) {
+              skipped++
+              console.log(`[selftest] SKIP  ${c.name} — ${c.detail}`)
+              continue
+            }
             if (!c.ok) failed++
             console.log(`[selftest] ${c.ok ? 'PASS' : 'FAIL'}  ${c.name} — ${c.detail}`)
           }
-          console.log(`[selftest] ${checks.length - failed}/${checks.length} checks passed`)
+          const ran = checks.length - skipped
+          console.log(
+            `[selftest] ${ran - failed}/${ran} checks passed` + (skipped > 0 ? `, ${skipped} skipped` : '')
+          )
         } catch (err) {
           failed++
           console.error('[selftest] crashed', err)

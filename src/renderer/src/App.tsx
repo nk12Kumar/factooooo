@@ -6,6 +6,7 @@ import ErrorBoundary from '@/components/ErrorBoundary'
 import Maintenance from '@/pages/Maintenance'
 import Dashboard from '@/pages/Dashboard'
 import Tasks from '@/pages/Tasks'
+import Machines from '@/pages/Machines'
 import Calendar from '@/pages/Calendar'
 import Reports from '@/pages/Reports'
 import Settings from '@/pages/Settings'
@@ -53,6 +54,7 @@ export default function App() {
           >
             {view === 'dashboard' && <Dashboard />}
             {view === 'tasks' && <Tasks user={user} />}
+            {view === 'machines' && <Machines />}
             {view === 'calendar' && <Calendar />}
             {view === 'reports' && <Reports />}
             {view === 'settings' && <Settings />}

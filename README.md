@@ -1,160 +1,120 @@
 # Factooooo
 
-A Windows desktop application for **planned maintenance**: which asset is due, when, on what interval,
-and what happens when a job is completed.
+**Maintenance management for a factory floor, on one Windows computer.**
 
-The product is deliberately narrow. Earlier drafts spanned twelve industrial modules; those are now
-visible in the sidebar but **disabled**, parked until the maintenance workflow is genuinely finished.
+Factooooo is a Windows desktop application for planning and tracking maintenance work. You write down
+the job, say who does it and when, and the app keeps the record: what was done, what was late, why, what
+came out of the store, and what the month looked like at the end of it.
 
-> **Data provenance.** Every row carries a `source` column (`sim` | `csv` | `opcua` | `mqtt` | `s7`).
-> The current build is seeded with simulated plant data and says so in the UI. No machine is connected.
+It runs offline. It stores everything in one file on your own machine. There is no account, no
+subscription and no cloud.
 
 ---
 
-## What works today (v0.2.0)
+## What it does
 
-| Capability | How it is verified |
+| Screen | What it is for |
 | --- | --- |
-| 10 assets, 27 maintenance plans, ~18 months of completion history in SQLite | self-test reads 27 plans back through IPC |
-| Schedule view grouped into Overdue / Due this week / Upcoming, with filters | self-test counts rendered rows |
-| Assets view with criticality, plan count, next due and derived status | self-test checks 10 data rows |
-| History view with on-time vs late outcome per completion | self-test opens the tab and counts rows |
-| **Completing a job writes history and rolls the schedule forward** | self-test clicks Complete: overdue 6 → 5, plan moves to a future date, history grows |
-| KPIs computed from rows — overdue, due in 7 days, 90-day on-time compliance, plan coverage | values shown in UI, sampled through IPC in the self-test |
-| Collapsible sidebar, disabled roadmap entries that do not navigate | self-test clicks one and asserts the route does not change |
-| Portable exe + one-click installer | built and launched, DB path verified per packaging mode |
+| **Dashboard** | The plant at a glance: planned, completed, in progress, pending and overdue, the completion percentage, and the latest activity |
+| **Tasks** | The work orders themselves — machine, task, technician, planned and actual dates, priority, progress, remarks, delay reason, spare parts, photo |
+| **Machines** | The record of one machine: every job it has ever had, how late work usually runs, and which parts it consumed |
+| **Calendar** | The month at a glance, colour-coded, with any day's jobs one click away |
+| **Reports** | The month's progress, planned versus actual, machine by machine — exportable as PDF or Excel |
+| **Settings** | Your machines, your people, your categories, and where your data lives |
 
-`npm run verify` runs all of it: typecheck → **28 unit tests** → build → **26 UI checks**, and exits
-non-zero on any failure. CI runs the first three on every push; the UI checks need a real window and
-run locally (and against the packaged binary before a release).
+Three things make it useful on a real floor rather than in a demonstration:
 
-## Guide assistant
+- **A work order is more than a due date.** It has planned *and* actual dates, a progress percentage, a
+  delay reason, the parts the job consumes, and a photo of the work.
+- **Overdue is worked out, never typed.** A job is late when its planned finish has passed and it is not
+  completed. The dashboard and the task list cannot disagree, because they read the same rows.
+- **Paper still matters.** Any task prints as a one-page A4 work order with the parts to collect and a
+  signature line.
 
-Press **Ctrl+K** (or click the search box in the title bar) and ask a question about a machine —
-"how do I check spindle runout?", "hydraulic oil is leaking". Answers come from **seven bundled
-guides (16 sections)** with numbered steps, tolerances, and a citation to the guide and section used.
+## Two roles, no passwords
 
-It is a **local vector-space retrieval model, not a language model**: each guide section is a TF-IDF
-term vector (title > tags > steps), compared with your question by cosine similarity, with trigram
-matching for typos and a maintenance synonym thesaurus. No API key, no network, no model download —
-every answer points at a row you can read in full. Machine-scoped search penalises other machines'
-sections but keeps plant-wide guidance (lock-out) available.
+Pick who is using the app in the sidebar.
 
-> The bundled guides are **authored examples, not manufacturer documentation**. The panel says so on
-> every answer. Treat them as a demonstration of the workflow until your own manuals are imported.
-
-## Data model
-
-```
-assets               id, tag, name, line, criticality, commissioned,
-                     runtime_hours, cycle_count, source
-pm_plans             id, asset_id, title, task_code, trigger_type, interval_days,
-                     meter_unit, meter_interval, meter_last,
-                     est_hours, assigned_to, priority, last_done, next_due, notes, source
-maintenance_history  id, plan_id, asset_id, completed_at, due_at, completed_by,
-                     hours, on_time, notes, source
-```
-
-Status is **derived**, never stored:
-
-- **calendar plans** — `next_due` compared with today gives overdue / due-soon / scheduled.
-  Completing sets `last_done = today` and `next_due = today + interval_days`.
-- **usage-based plans** (`trigger_type = 'meter'`) — due when the asset's own counter passes
-  `meter_last + meter_interval`. Remaining = `meter_last + meter_interval - current reading`, and
-  completing re-baselines `meter_last` to the current reading, so the next interval starts from the
-  machine's actual usage rather than the calendar.
-
-The schedule mixes both and orders by urgency: state first (overdue → due soon → scheduled), then
-calendar plans by due date and usage plans by how much of their interval is left. Meter rows show the
-live reading and a progress bar instead of a date.
-
-Seeding is deterministic (fixed PRNG), so every install shows the same believable plant; it only runs
-into an empty database, so real work is never overwritten. "Reset demo data" restores the seed.
-Schema migrations run on start and **preserve** existing rows — a v0.2 database upgrades in place, with
-its plans staying calendar-based until you convert them.
-
-## Stack
-
-| Layer | Choice | Why |
+| | Supervisor | Technician |
 | --- | --- | --- |
-| Shell | Electron 44 | Native Windows app, single installer/portable file |
-| UI | React 19 + TypeScript 5.9 | Typed interface at scale |
-| Bundler | electron-vite 6 (Vite 8) | Fast HMR across main/preload/renderer |
-| Styling | Tailwind CSS 4 + design tokens | Consistent graphite/teal industrial theme |
-| State | Zustand + local hooks | No boilerplate |
-| Database | `node:sqlite` (built into Electron's Node) | No native compile, no MSVC toolchain |
-| Packaging | electron-builder 26 → portable + NSIS | Run instantly, or install |
+| Dashboard | yes | yes |
+| Tasks | all of them | their own, pre-filtered |
+| Machines, Calendar | yes | yes |
+| Create or delete tasks | yes | no |
+| Reports, Settings | yes | hidden |
 
-## Layout
+This is a convenience, not a security boundary. There is no password, and the app does not pretend
+otherwise: anyone at the computer can switch back to the supervisor.
 
-```
-src/
-  main/
-    index.ts          window lifecycle, IPC registration, test modes
-    ipc/validate.ts   argument validation at every IPC boundary
-    lib/dates.ts      one date implementation (UTC calendar days)
-    lib/log.ts        rotating JSONL log, no dependency
-    db/driver.ts      typed wrapper over node:sqlite
-    db/schema.ts      tables, indexes, user_version migrations
-    db/seed.ts        deterministic demonstration dataset
-    db/maintenance.ts queries: schedule, assets, history, KPIs, completion
-    db/guides.ts      guide search: TF-IDF vectors, synonyms, citations
-    db/guides-seed.ts the bundled maintenance guides
-    db/ask.ts         question engine: intent, scope, window, SQL, disclosure
-    selftest.ts       automated UI test (26 checks)
-  preload/            contextBridge — the only main⇄renderer surface
-  renderer/src/
-    pages/Maintenance.tsx      page shell: header, KPIs, tabs, filters
-    components/maintenance/    ScheduleList, AssetsTable, HistoryTable, StateChip, Kpi
-    components/GuidePalette.tsx Ctrl+K assistant (lazy-loaded)
-    components/ErrorBoundary.tsx recoverable failures
-    hooks/                     useMaintenance (data), useSystemInfo
-    lib/format.ts              display formatting
-    lib/modules.ts             what is active and what is parked
-  shared/types.ts     IPC contract types shared by both processes
-```
+## Sample data, clearly marked
 
-## Engineering notes
+A new installation contains a demonstration plant: six machines, five people, five categories and
+twenty-four work orders spread across recent weeks. Every screen badges it as **sample data**, so nobody
+mistakes the demonstration for a real record. Settings is where you replace it with your own.
 
-- **Tests**: 28 unit tests (vitest) cover the ranker, the query engine and the maintenance SQL against
-  an in-memory database; 26 UI checks drive the real window and are re-run against the packaged binary.
-- **CI**: `.github/workflows/verify.yml` runs typecheck, tests and build on push.
-- **Logging**: `logs/app.log` next to the database, JSONL, rotated at 2 MB.
-- **Migrations**: `PRAGMA user_version`; additive changes are guarded and existing rows preserved.
-- **Security**: `contextIsolation` on, `nodeIntegration` off, CSP narrows `connect-src` to 'self' in
-  packaged builds, every IPC argument validated.
-- **Decisions**: `docs/adr/0001-local-first-sqlite.md` explains why there is no server and no native
-  module.
+## Getting it
 
-## Commands
+- **Portable** — one `.exe`, nothing to install, runs from a USB stick if you like.
+- **Setup** — a one-click installer with a Start-menu entry.
+
+Both are on the download page: **https://wolfxwxjr.github.io/factooooo-preview/**
+
+Windows warns that the publisher is unknown, because the application is not code-signed. Click
+*More info → Run anyway* — that is expected, not a fault. See [the install guide](docs/guide/01-install.md).
+
+## Where your data lives
+
+One SQLite file, `factooooo.db`, in the application's data folder. Settings shows the exact path and has
+**Back up now** and **Restore a backup**. A backup is a single file: copy it to a USB stick and the
+maintenance history goes with you. Nothing is transmitted anywhere.
+
+## Where to read next
+
+The step-by-step guide is in [`docs/guide/`](docs/guide/README.md):
+
+1. [Installing and first run](docs/guide/01-install.md)
+2. [Setting up your own plant](docs/guide/02-set-up-your-plant.md)
+3. [A supervisor's day](docs/guide/03-supervisor-day.md)
+4. [A technician's day](docs/guide/04-technician-day.md)
+5. [Reports, printing and exports](docs/guide/05-reports-and-printing.md)
+6. [Backups, moving computers, and what happens to your data](docs/guide/06-your-data.md)
+7. [When something goes wrong](docs/guide/07-when-something-goes-wrong.md)
+
+## What is verified, and what is not
+
+Every release is checked before it is published:
+
+- automated tests of the rules — dates, completion, stock deduction, the printed sheet, report totals
+- a run inside the real window that creates a task, validates it, deletes it, exports a real workbook and
+  a real PDF, prints a work order, and switches between both roles
+- an exploratory pass that tries boundary values, junk input, rapid clicking and destructive buttons
+
+**Honest limits.** The interface is English only (six more languages are written and tested but not yet
+connected to the screens). The application is not code-signed. There is no mobile app, no cloud sync and
+no connection to machinery — the data is what people type in, and the app says so on every screen.
+
+## For developers
 
 ```bash
-npm run dev        # development with hot reload
-npm run verify     # typecheck + build + automated UI self-test (the acceptance gate)
-npm run build:win  # portable exe + one-click installer in release/
-npm run icon       # regenerate build/icon.ico
+npm install
+npm run dev          # development window with hot reload
+npm run verify       # typecheck → unit tests → build
+npm run build:win    # portable exe + installer into release/
 ```
 
-## Distribution
+Electron 44, React 19, TypeScript, `node:sqlite`. All database access happens in the main process behind
+a validated IPC boundary; the renderer runs with `contextIsolation` and no Node integration.
 
-| File | Behaviour | Data location |
-| --- | --- | --- |
-| `Factooooo-Portable-<version>-x64.exe` | Single file, double-click to run, nothing installed | `Factooooo-Data\` beside the exe |
-| `Factooooo-Setup-<version>-x64.exe` | One-click per-user install with desktop shortcut | `%APPDATA%\Factooooo\data` |
+```
+src/main/        window lifecycle, IPC, database, reports, self-test
+src/preload/     the only main ⇄ renderer surface
+src/renderer/    React screens: Dashboard, Tasks, Machines, Calendar, Reports, Settings
+src/shared/      types and message catalogues shared by both processes
+docs/guide/      the step-by-step user guide
+docs/adr/        why the expensive decisions were made
+docs/qa/         exploratory test reports
+```
 
-Public download page: https://wolfxwxjr.github.io/factooooo-preview/ (binaries only; source is private).
-
-Both builds are unsigned, so Windows SmartScreen warns on first run.
-
-## Parked, not deleted
-
-Factory Overview, SCADA, alarms, production/MES, inventory, energy, quality, reports, digital twin,
-AI assistant and settings remain in the navigation as disabled entries with stage numbers. Nothing
-about them is stubbed with fake figures — they simply do not navigate anywhere yet.
-
-## Security posture
-
-- `contextIsolation: true`, `nodeIntegration: false`; the renderer never touches Node directly.
-- All privileged work sits behind named IPC channels in the main process.
-- CSP meta tag restricts script/style/connect origins.
-- No credentials stored, requested or transmitted; no telemetry.
+Decisions worth knowing: `node:sqlite` instead of a native module (no MSVC toolchain), overdue derived
+rather than stored, master-data deletes refused while rows still reference them, and self-tests running
+against a throwaway database so a test can never damage real records.
