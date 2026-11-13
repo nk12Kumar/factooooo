@@ -1,5 +1,5 @@
 import type { Db } from './driver'
-import type { AskAnswer } from '../../shared/types'
+import type { AskAnswer, LookupHit } from '../../shared/types'
 import { getAssets, getSchedule } from './maintenance'
 import { addDays, isoOf, mondayOf, monthBounds, todayIso } from '../lib/dates'
 
@@ -12,7 +12,7 @@ import { addDays, isoOf, mondayOf, monthBounds, todayIso } from '../lib/dates'
  * UI uses, which is what stops the assistant disagreeing with the screen.
  */
 
-type Intent = 'overdue' | 'due' | 'history' | 'compliance' | 'asset'
+type Intent = 'overdue' | 'due' | 'history' | 'compliance' | 'asset' | 'events'
 
 interface Window {
   from: string
@@ -86,6 +86,12 @@ function resolveAsset(db: Db, q: string, scope?: string): { tag: string | null; 
 }
 
 function detectIntent(q: string): Intent | null {
+  // Asked before anything else: "why was the ram guide deferred?" is a question about the event trail,
+  // not about completions. It needs an explicit planning word, so "why is the spindle noisy?" still
+  // falls through to the guide search instead of returning an empty table.
+  if (/\b(deferred?|deferrals?|postpon\w*|reschedul\w*|skipped?|skips?|reasons?|audit|trail|event log)\b/.test(q)) {
+    return 'events'
+  }
   if (/\b(compliance|on[-\s]?time|performance|rate|kpi)\b/.test(q)) return 'compliance'
   if (/\b(history|completed|complete[d]?|done|serviced|serviced last|when was|last service|log)\b/.test(q)) return 'history'
   if (/\b(overdue|late|missed|past due|behind|outstanding)\b/.test(q)) return 'overdue'
@@ -163,6 +169,90 @@ export function askDatabase(db: Db, query: string, scope?: string): AskAnswer {
             r.trigger === 'meter'
               ? `${Math.round(r.meterRemaining ?? 0)} ${r.meterUnit ?? 'units'} left`
               : r.nextDue
+          ])
+    }
+  }
+
+  /* ------------------------------------------------------------------ event trail */
+  if (intent === 'events') {
+    const win = resolveWindow(q, 90)
+    const kind = /\b(skip|skipped|skipping|skips)\b/.test(q)
+      ? 'skip'
+      : /\b(defer|deferred|deferral|deferrals|postpon\w*|reschedul\w*)\b/.test(q)
+        ? 'defer'
+        : /\b(reading|readings|meter|meters)\b/.test(q)
+          ? 'meter'
+          : null
+
+    const params: unknown[] = [win.from, win.to]
+    let where = 'e.at BETWEEN ? AND ?'
+    if (kind) {
+      where += ' AND e.kind = ?'
+      params.push(kind)
+    }
+    if (asset.tag) {
+      where += ' AND a.tag = ?'
+      params.push(asset.tag)
+    }
+
+    const rows = db
+      .prepare(
+        `SELECT e.at, e.kind, e.by_user, e.reason, e.detail, a.tag, p.title
+         FROM maintenance_events e
+         JOIN assets a ON a.id = e.asset_id
+         LEFT JOIN pm_plans p ON p.id = e.plan_id
+         WHERE ${where}
+         ORDER BY e.at DESC, e.id DESC
+         LIMIT 50`
+      )
+      .all(...params) as {
+      at: string
+      kind: string
+      by_user: string
+      reason: string | null
+      detail: string | null
+      tag: string
+      title: string | null
+    }[]
+
+    const tally = new Map<string, number>()
+    for (const r of rows) {
+      if (r.reason && (r.kind === 'defer' || r.kind === 'skip')) {
+        tally.set(r.reason, (tally.get(r.reason) ?? 0) + 1)
+      }
+    }
+    const top = [...tally.entries()].sort((a, b) => b[1] - a[1])[0]
+    const noun = kind === 'defer' ? 'deferral' : kind === 'skip' ? 'skip' : kind === 'meter' ? 'reading' : 'recorded action'
+    const plural = `${noun}${rows.length === 1 ? '' : 's'}`
+
+    return {
+      kind: 'data',
+      title:
+        rows.length === 0
+          ? `No ${plural} for ${scopeLabel} in ${win.label}`
+          : `${rows.length} ${plural} for ${scopeLabel}`,
+      summary:
+        rows.length === 0
+          ? `Nothing in the event trail between ${win.from} and ${win.to}. Actions are recorded from the release that introduced the trail onwards — completions before that live only in the completion history.`
+          : [
+              top ? `Most common reason: ${top[0]} (${top[1]}×).` : null,
+              `Window ${win.label} (${win.from} → ${win.to}).`,
+              'Deferrals move a date, skips leave the job overdue, and both need a reason.'
+            ]
+              .filter(Boolean)
+              .join(' '),
+      filter: `maintenance_events · ${kind ?? 'any action'} · ${win.label} · scope: ${scopeLabel}`,
+      sql: `SELECT at, kind, by_user, reason, detail FROM maintenance_events e JOIN assets a ON a.id=e.asset_id WHERE at BETWEEN '${win.from}' AND '${win.to}'${kind ? ` AND kind='${kind}'` : ''}${asset.tag ? ` AND a.tag='${asset.tag}'` : ''} ORDER BY at DESC`,
+      columns: wantsCount ? ['Events'] : ['Date', 'Asset', 'Action', 'By', 'Reason', 'Detail'],
+      rows: wantsCount
+        ? [[rows.length]]
+        : rows.slice(0, 12).map((r) => [
+            r.at,
+            r.tag,
+            r.kind,
+            r.by_user,
+            r.reason ?? '—',
+            r.detail ?? '—'
           ])
     }
   }
@@ -278,10 +368,68 @@ export function askDatabase(db: Db, query: string, scope?: string): AskAnswer {
 export function looksLikeDataQuestion(query: string): boolean {
   const q = query.toLowerCase()
   return (
-    /\b(overdue|late|missed|how many|history|complet|done|serviced|compliance|on[-\s]?time|due|upcoming|status|log|last week|last month|this week|this month|last \d+ days)\b/.test(
+    /(?:\b(overdue|late|missed|how many|history|complet|done|serviced|compliance|on[-\s]?time|due|upcoming|status|log|deferred?|deferrals?|skipped?|reason|audit|last week|last month|this week|this month|last \d+ days)\b)/.test(
       q
     ) || /[a-z]{2,4}[- ]?\d{1,2}\b/.test(q)
   )
 }
 
 export { resolveWindow, detectIntent, resolveAsset }
+
+/* ------------------------------------------------------------------ navigation */
+
+/**
+ * Find things by name so the palette can be a launcher, not only a question box.
+ *
+ * Typing a tag or a task name should take a technician to that row: searching for "CNC-02" and being
+ * told "no guide section matches" is the kind of dead end that teaches people not to use search.
+ */
+export function lookupEntities(db: Db, query: string, limit = 6): LookupHit[] {
+  const q = query.trim().toLowerCase()
+  if (q.length < 2) return []
+
+  // "cnc 01" and "cnc-01" should both find CNC-01.
+  const keyOf = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+  const tagQuery = keyOf(q)
+
+  const scored: (LookupHit & { score: number })[] = []
+
+  for (const a of getAssets(db)) {
+    let score = 0
+    if (keyOf(a.tag) === tagQuery) score = 100
+    else if (tagQuery.length >= 2 && keyOf(a.tag).startsWith(tagQuery)) score = 80
+    else if (a.name.toLowerCase().includes(q)) score = 60
+    else if (a.line.toLowerCase().includes(q)) score = 40
+    if (score > 0) {
+      scored.push({
+        kind: 'asset',
+        id: a.id,
+        assetTag: a.tag,
+        label: `${a.tag} · ${a.name}`,
+        detail: `${a.line} · ${a.state === 'due-soon' ? 'due soon' : a.state}`,
+        score
+      })
+    }
+  }
+
+  for (const p of getSchedule(db)) {
+    let score = 0
+    if (p.title.toLowerCase().includes(q)) score = 55
+    else if (keyOf(p.assetTag).startsWith(tagQuery) && tagQuery.length >= 2) score = 35
+    if (score > 0) {
+      scored.push({
+        kind: 'plan',
+        id: p.planId,
+        assetTag: p.assetTag,
+        label: p.title,
+        detail: `${p.assetTag} · ${p.state === 'due-soon' ? 'due soon' : p.state} · ${p.assignedTo}`,
+        score
+      })
+    }
+  }
+
+  return scored
+    .sort((a, b) => b.score - a.score || a.label.localeCompare(b.label))
+    .slice(0, limit)
+    .map(({ score: _score, ...hit }) => hit)
+}

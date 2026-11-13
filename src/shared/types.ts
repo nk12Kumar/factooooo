@@ -67,6 +67,7 @@ export interface FactoooooApi {
   assistant: {
     search: (query: string, assetTag?: string) => Promise<GuideAnswer>
     ask: (query: string, assetTag?: string) => Promise<AskAnswer>
+    lookup: (query: string) => Promise<LookupHit[]>
     suggestions: () => Promise<string[]>
   }
   win: {
@@ -190,6 +191,15 @@ export interface MeterReadingResult {
 }
 
 /* -------------------------------------------------------------------- guide assistant */
+
+export interface LookupHit {
+  kind: 'asset' | 'plan'
+  /** asset id for an asset hit, plan id for a plan hit */
+  id: number
+  assetTag: string
+  label: string
+  detail: string
+}
 
 export interface GuideMatch {
   sectionId: number

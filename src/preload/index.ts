@@ -25,6 +25,7 @@ const api: FactoooooApi = {
   assistant: {
     search: (query: string, assetTag?: string) => ipcRenderer.invoke('assistant:search', query, assetTag),
     ask: (query: string, assetTag?: string) => ipcRenderer.invoke('assistant:ask', query, assetTag),
+    lookup: (query: string) => ipcRenderer.invoke('assistant:lookup', query),
     suggestions: () => ipcRenderer.invoke('assistant:suggestions')
   },
   win: {

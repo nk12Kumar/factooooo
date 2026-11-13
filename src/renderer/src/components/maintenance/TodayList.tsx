@@ -1,16 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CheckCircle2, Clock, Loader2, SkipForward } from 'lucide-react'
 import type { ScheduleRow } from '@shared/types'
 import { PRIORITY_COLOR, fmtNum, fmtShort, unitLabel } from '@/lib/format'
+import { DEFER_REASONS } from '@shared/reasons'
 import StateChip from './StateChip'
-
-const DEFER_REASONS = [
-  'Waiting for spare part',
-  'Machine needed in production',
-  'Needs two people',
-  'Access blocked by other work',
-  'Other'
-]
 
 type Pending =
   | { kind: 'defer'; planId: number }
@@ -32,7 +25,8 @@ export default function TodayList({
   busyPlan,
   onComplete,
   onDefer,
-  onSkip
+  onSkip,
+  highlightPlan = null
 }: {
   rows: ScheduleRow[]
   horizon: number
@@ -41,11 +35,20 @@ export default function TodayList({
   onComplete: (planId: number) => void
   onDefer: (planId: number, days: number, reason: string) => Promise<boolean>
   onSkip: (planId: number, reason: string) => Promise<boolean>
+  highlightPlan?: number | null
 }) {
   const [pending, setPending] = useState<Pending>(null)
-  const [reason, setReason] = useState(DEFER_REASONS[0])
+  const [reason, setReason] = useState<string>(DEFER_REASONS[0])
   const [days, setDays] = useState(7)
   const [saving, setSaving] = useState(false)
+
+  // Arriving from the palette should land with the row in view, not at the top of a long list.
+  useEffect(() => {
+    if (!highlightPlan) return
+    document
+      .querySelector(`[data-today-plan="${highlightPlan}"]`)
+      ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [highlightPlan])
 
   const open = (next: Pending) => {
     setPending(next)
@@ -106,7 +109,9 @@ export default function TodayList({
               key={row.planId}
               data-today-plan={row.planId}
               data-today-trigger={row.trigger}
-              className="border-b border-line/60 last:border-b-0"
+              className={`border-b border-line/60 last:border-b-0 ${
+                highlightPlan === row.planId ? 'bg-teal/[0.06] ring-1 ring-inset ring-teal/40' : ''
+              }`}
             >
               <div className="grid grid-cols-[3px_1fr_auto] items-center gap-3 px-3 py-2.5 hover:bg-white/[0.018]">
                 <span className={`h-10 w-[3px] rounded-full ${bar}`} aria-hidden="true" />
