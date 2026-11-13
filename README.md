@@ -33,10 +33,11 @@ Press **Ctrl+K** (or click the search box in the title bar) and ask a question a
 "how do I check spindle runout?", "hydraulic oil is leaking". Answers come from **seven bundled
 guides (16 sections)** with numbered steps, tolerances, and a citation to the guide and section used.
 
-It is a **local retrieval engine, not a language model**: tokenise, expand maintenance synonyms,
-score title/tags/steps, return the best matches. No API key, no network, nothing invented — every
-answer points at a row you can read in full. Machine-scoped search penalises other machines' sections
-but keeps plant-wide guidance (lock-out) available.
+It is a **local vector-space retrieval model, not a language model**: each guide section is a TF-IDF
+term vector (title > tags > steps), compared with your question by cosine similarity, with trigram
+matching for typos and a maintenance synonym thesaurus. No API key, no network, no model download —
+every answer points at a row you can read in full. Machine-scoped search penalises other machines'
+sections but keeps plant-wide guidance (lock-out) available.
 
 > The bundled guides are **authored examples, not manufacturer documentation**. The panel says so on
 > every answer. Treat them as a demonstration of the workflow until your own manuals are imported.
