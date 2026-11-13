@@ -17,16 +17,16 @@ export default function StatusStrip({ info }: { info: SystemInfo | null }) {
       <span className="h-3 w-px bg-line" />
       <span className="flex items-center gap-1.5">
         <span className="num rounded border border-teal/25 bg-teal/10 px-1.5 py-[1px] text-[9.5px] font-semibold tracking-wider text-teal">
-          SIMULATED DATA
+          LOCAL
         </span>
-        <span>no hardware connected</span>
+        <span>stored on this computer · nothing leaves it</span>
       </span>
       <span className="h-3 w-px bg-line" />
       <span className="num">IPC bridge ok</span>
       <span className="ml-auto flex items-center gap-3">
         {info && <span className="num">Electron {info.runtime.electron} · Node {info.runtime.node}</span>}
         <span className="h-3 w-px bg-line" />
-        <span className="num">v{info?.app.version ?? '0.2.0'} · {info?.app.stage ?? 'Planned Maintenance'}</span>
+        <span className="num">v{info?.app.version ?? ''} · maintenance management</span>
       </span>
     </footer>
   )

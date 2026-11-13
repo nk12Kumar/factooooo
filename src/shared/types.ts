@@ -56,6 +56,7 @@ export interface FactoooooApi {
     get: () => Promise<AppSettings>
     setTechnician: (name: string) => Promise<AppSettings>
     setUser: (id: number) => Promise<AppSettings>
+    setUi: (prefs: UiPrefs) => Promise<AppSettings>
   }
   search: {
     query: (query: string) => Promise<SearchAnswer>
@@ -66,8 +67,6 @@ export interface FactoooooApi {
     location: () => Promise<{ dir: string; db: string; bytes: number }>
   }
   report: {
-    todaySheet: () => Promise<FileResult>
-    labels: () => Promise<FileResult>
     month: (year: number, month: number) => Promise<MonthlyReport>
     export: (kind: 'pdf' | 'excel', targetPath?: string) => Promise<FileResult>
     workOrder: (taskId: number, targetPath?: string) => Promise<FileResult>
@@ -94,29 +93,6 @@ export interface FactoooooApi {
   photos: {
     pick: () => Promise<FileResult>
     open: (path: string) => Promise<{ ok: boolean; error?: string }>
-  }
-  maintenance: {
-    summary: () => Promise<MaintenanceSummary>
-    schedule: () => Promise<ScheduleRow[]>
-    assets: () => Promise<AssetRow[]>
-    history: (limit?: number) => Promise<HistoryRow[]>
-    complete: (planId: number, extras?: CompletionExtras) => Promise<CompletionResult>
-    planParts: (planId: number) => Promise<PlanPartRow[]>
-    annotate: (
-      historyId: number,
-      detail: CompletionExtras
-    ) => Promise<{ ok: boolean; error?: string; warnings: string[] }>
-    resetDemo: () => Promise<{ ok: boolean }>
-    today: (horizonDays?: number) => Promise<ScheduleRow[]>
-    defer: (planId: number, days: number, reason: string) => Promise<PlanActionResult>
-    skip: (planId: number, reason: string) => Promise<PlanActionResult>
-    meter: (assetId: number, hours: number | null, cycles: number | null) => Promise<MeterReadingResult>
-  }
-  assistant: {
-    search: (query: string, assetTag?: string) => Promise<GuideAnswer>
-    ask: (query: string, assetTag?: string) => Promise<AskAnswer>
-    lookup: (query: string) => Promise<LookupHit[]>
-    suggestions: () => Promise<string[]>
   }
   win: {
     minimize: () => Promise<void>
@@ -464,11 +440,23 @@ export interface CurrentUser {
   role: 'supervisor' | 'technician'
 }
 
+export type ThemeChoice = 'light' | 'dark' | 'system'
+export type AccentChoice = 'teal' | 'blue' | 'violet' | 'amber'
+export type DensityChoice = 'comfortable' | 'compact'
+
+export interface UiPrefs {
+  theme: ThemeChoice
+  accent: AccentChoice
+  density: DensityChoice
+}
+
 export interface AppSettings {
   /** the name that signs every completion, deferral, skip and reading */
   technician: string
   /** who is using the app; decides what the sidebar offers and whose tasks are shown */
   user?: CurrentUser | null
+  /** appearance: theme, accent, density */
+  ui?: UiPrefs
 }
 
 export interface CompletionExtras {
