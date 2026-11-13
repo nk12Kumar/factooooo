@@ -16,3 +16,4 @@ data/*.db-wal
 data/*.db-shm
 
 .dogfood/
+.commit-msg.txt
