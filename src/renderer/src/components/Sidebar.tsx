@@ -1,4 +1,4 @@
-import { ChevronsLeft, ChevronsRight, ClipboardList, LayoutDashboard, Lock } from 'lucide-react'
+import { CalendarDays, ChevronsLeft, ChevronsRight, ClipboardList, LayoutDashboard, Lock } from 'lucide-react'
 import { PRIMARY, LATER } from '@/lib/modules'
 import { useUi } from '@/store/ui'
 
@@ -27,7 +27,7 @@ function Logo({ collapsed }: { collapsed: boolean }) {
   )
 }
 
-export type View = 'dashboard' | 'tasks' | 'legacy'
+export type View = 'dashboard' | 'tasks' | 'calendar' | 'legacy'
 
 export default function Sidebar({ view, onView }: { view: View; onView: (next: View) => void }) {
   const collapsed = useUi((s) => s.sidebarCollapsed)
@@ -35,7 +35,6 @@ export default function Sidebar({ view, onView }: { view: View; onView: (next: V
   const Primary = PRIMARY.icon
 
   const upcoming: { id: string; label: string }[] = [
-    { id: 'calendar', label: 'Calendar' },
     { id: 'reports', label: 'Reports' },
     { id: 'settings', label: 'Settings' }
   ]
@@ -85,6 +84,21 @@ export default function Sidebar({ view, onView }: { view: View; onView: (next: V
           )}
           <ClipboardList size={15} strokeWidth={1.9} className="shrink-0" />
           {!collapsed && <span className="truncate">Tasks</span>}
+        </button>
+
+        <button
+          type="button"
+          data-nav-calendar="true"
+          aria-current={view === 'calendar' ? 'page' : undefined}
+          onClick={() => onView('calendar')}
+          title={collapsed ? 'Calendar' : undefined}
+          className={item(view === 'calendar', collapsed)}
+        >
+          {view === 'calendar' && (
+            <span className="absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-r bg-teal" />
+          )}
+          <CalendarDays size={15} strokeWidth={1.9} className="shrink-0" />
+          {!collapsed && <span className="truncate">Calendar</span>}
         </button>
 
         <ul className="mt-0.5 space-y-0.5">
