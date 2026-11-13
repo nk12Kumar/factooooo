@@ -69,6 +69,10 @@ export interface FactoooooApi {
   parts: {
     list: () => Promise<PartRow[]>
   }
+  master: {
+    save: (entity: 'machine' | 'person' | 'category', input: unknown) => Promise<{ ok: boolean; value?: unknown; error?: string }>
+    remove: (entity: 'machine' | 'person' | 'category', id: number) => Promise<{ ok: boolean; error?: string }>
+  }
   tasks: {
     dashboard: () => Promise<DashboardData>
     list: (filter?: unknown) => Promise<TaskRow[]>
