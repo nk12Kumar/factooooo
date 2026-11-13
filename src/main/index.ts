@@ -34,6 +34,7 @@ import {
   type TaskFilter,
   machineHistory
 } from './db/tasks'
+import { search } from './db/search'
 
 const isDev = !app.isPackaged
 
@@ -401,6 +402,8 @@ function registerIpc() {
   })
   ipcMain.handle('tasks:remove', (_e, id: number) => deleteTask(db(), intArg(id, 'id', { min: 1 })))
   ipcMain.handle('tasks:machines', () => listMachines(db()))
+  ipcMain.handle('search:query', (_e, query: string) => search(db(), stringArg(query, 'query', 200)))
+
   ipcMain.handle('tasks:machine-history', (_e, machineId: number) =>
     machineHistory(db(), intArg(machineId, 'machineId', { min: 1 }))
   )

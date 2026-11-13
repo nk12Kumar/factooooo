@@ -53,7 +53,7 @@ export default function TitleBar() {
 
       <button
         onClick={() => openPalette(null)}
-        data-testid="guide-open"
+        data-testid="search-open"
         className="no-drag ml-4 flex h-6 w-[248px] items-center gap-2 rounded border border-line/70 bg-void/40 px-2 text-ink-mute transition-colors hover:border-line-strong hover:text-ink-dim"
         title="Search maintenance guides (Ctrl+K)"
       >

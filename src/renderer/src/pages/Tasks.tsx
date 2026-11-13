@@ -3,6 +3,28 @@ import { AlertTriangle, Camera, Loader2, Pencil, Plus, Printer, Search, Trash2, 
 import type { Category, CurrentUser, Machine, PartRow, TaskInput, TaskRow, Technician } from '@shared/types'
 import { fmtDate } from '@/lib/format'
 
+const toInput = (task: TaskRow): TaskInput => ({
+  id: task.id,
+  machineId: task.machineId,
+  categoryId: task.categoryId,
+  technicianId: task.technicianId,
+  title: task.title,
+  description: task.description,
+  plannedStart: task.plannedStart,
+  plannedEnd: task.plannedEnd,
+  actualStart: task.actualStart,
+  actualEnd: task.actualEnd,
+  priority: task.priority,
+  status: task.status,
+  progress: task.progress,
+  remarks: task.remarks,
+  delayReason: task.delayReason,
+  photoPath: task.photoPath,
+  parts: task.parts.map((p) => ({ partId: p.partId, qty: p.qty }))
+})
+
+
+
 /**
  * Task management: the table, and the form behind it.
  *
@@ -397,7 +419,15 @@ function TaskDialog({
   )
 }
 
-export default function Tasks({ user }: { user?: CurrentUser | null }) {
+export default function Tasks({
+  user,
+  focusTaskId,
+  pickAt
+}: {
+  user?: CurrentUser | null
+  focusTaskId?: number | null
+  pickAt?: number
+}) {
   const isTechnician = user?.role === 'technician'
   const [tasks, setTasks] = useState<TaskRow[]>([])
   const [machines, setMachines] = useState<Machine[]>([])
@@ -433,6 +463,19 @@ export default function Tasks({ user }: { user?: CurrentUser | null }) {
       setLoading(false)
     }
   }, [status, technicianId, machineId, query])
+
+  // A task chosen from Ctrl+K opens straight into its form. `pickAt` makes choosing the same task twice
+  // work again, because the id alone does not change.
+  useEffect(() => {
+    if (!focusTaskId) return
+    let alive = true
+    void window.factooooo.tasks.get(focusTaskId).then((task) => {
+      if (alive && task) setEditing(toInput(task))
+    })
+    return () => {
+      alive = false
+    }
+  }, [focusTaskId, pickAt])
 
   // A technician starts on their own list; they can still clear the filter to see the plant.
   useEffect(() => {
@@ -703,25 +746,7 @@ export default function Tasks({ user }: { user?: CurrentUser | null }) {
                     </button>
                     <button
                       onClick={() =>
-                        setEditing({
-                          id: task.id,
-                          machineId: task.machineId,
-                          categoryId: task.categoryId,
-                          technicianId: task.technicianId,
-                          title: task.title,
-                          description: task.description,
-                          plannedStart: task.plannedStart,
-                          plannedEnd: task.plannedEnd,
-                          actualStart: task.actualStart,
-                          actualEnd: task.actualEnd,
-                          priority: task.priority,
-                          status: task.status,
-                          progress: task.progress,
-                          remarks: task.remarks,
-                          delayReason: task.delayReason,
-                          photoPath: task.photoPath,
-                          parts: task.parts.map((p) => ({ partId: p.partId, qty: p.qty }))
-                        })
+                        setEditing(toInput(task))
                       }
                       data-testid="task-edit"
                       title="Edit this task"
