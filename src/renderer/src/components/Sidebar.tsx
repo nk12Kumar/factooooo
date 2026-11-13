@@ -1,6 +1,7 @@
 import {
   BarChart3,
   CalendarDays,
+  Settings as SettingsIcon,
   ChevronsLeft,
   ChevronsRight,
   ClipboardList,
@@ -35,14 +36,14 @@ function Logo({ collapsed }: { collapsed: boolean }) {
   )
 }
 
-export type View = 'dashboard' | 'tasks' | 'calendar' | 'reports' | 'legacy'
+export type View = 'dashboard' | 'tasks' | 'calendar' | 'reports' | 'settings' | 'legacy'
 
 export default function Sidebar({ view, onView }: { view: View; onView: (next: View) => void }) {
   const collapsed = useUi((s) => s.sidebarCollapsed)
   const toggle = useUi((s) => s.toggleSidebar)
   const Primary = PRIMARY.icon
 
-  const upcoming: { id: string; label: string }[] = [{ id: 'settings', label: 'Settings' }]
+  const upcoming: { id: string; label: string }[] = []
 
   const item = (active: boolean, collapsedItem: boolean) =>
     [
@@ -119,6 +120,21 @@ export default function Sidebar({ view, onView }: { view: View; onView: (next: V
           )}
           <BarChart3 size={15} strokeWidth={1.9} className="shrink-0" />
           {!collapsed && <span className="truncate">Reports</span>}
+        </button>
+
+        <button
+          type="button"
+          data-nav-settings="true"
+          aria-current={view === 'settings' ? 'page' : undefined}
+          onClick={() => onView('settings')}
+          title={collapsed ? 'Settings' : undefined}
+          className={item(view === 'settings', collapsed)}
+        >
+          {view === 'settings' && (
+            <span className="absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-r bg-teal" />
+          )}
+          <SettingsIcon size={15} strokeWidth={1.9} className="shrink-0" />
+          {!collapsed && <span className="truncate">Settings</span>}
         </button>
 
         <ul className="mt-0.5 space-y-0.5">

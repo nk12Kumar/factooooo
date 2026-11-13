@@ -8,6 +8,7 @@ import Dashboard from '@/pages/Dashboard'
 import Tasks from '@/pages/Tasks'
 import Calendar from '@/pages/Calendar'
 import Reports from '@/pages/Reports'
+import Settings from '@/pages/Settings'
 import { useSystemInfo } from '@/hooks/useSystemInfo'
 import { useUi } from '@/store/ui'
 
@@ -48,6 +49,7 @@ export default function App() {
             {view === 'tasks' && <Tasks />}
             {view === 'calendar' && <Calendar />}
             {view === 'reports' && <Reports />}
+            {view === 'settings' && <Settings />}
             {view === 'legacy' && <Maintenance />}
           </main>
         </div>

@@ -26,6 +26,10 @@ const api: FactoooooApi = {
   parts: {
     list: () => ipcRenderer.invoke('parts:list')
   },
+  master: {
+    save: (entity: string, input: unknown) => ipcRenderer.invoke('master:save', entity, input),
+    remove: (entity: string, id: number) => ipcRenderer.invoke('master:remove', entity, id)
+  },
   tasks: {
     dashboard: () => ipcRenderer.invoke('tasks:dashboard'),
     list: (filter?: unknown) => ipcRenderer.invoke('tasks:list', filter),

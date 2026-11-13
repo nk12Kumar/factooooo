@@ -711,6 +711,65 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   })
   await shot('14-reports')
 
+  // 15. Settings: the lists everything depends on, and the refusal that protects history
+  await js(`document.querySelector('[data-nav-settings]')?.click()`)
+  await wait(1000)
+  const set0 = await js(`({
+    shown: !!document.querySelector('[data-testid="settings-page"]'),
+    machines: document.querySelectorAll('[data-testid="machine-row"]').length,
+    people: document.querySelectorAll('[data-testid="person-row"]').length,
+    categories: document.querySelectorAll('[data-testid="category-row"]').length,
+    signedBy: document.querySelector('[data-testid="settings-technician"]')?.value ?? ''
+  })`)
+  checks.push({
+    name: 'settings lists machines, people and categories',
+    ok: set0?.shown === true && Number(set0?.machines) >= 6 && Number(set0?.people) >= 5 && Number(set0?.categories) >= 5,
+    detail: `${set0?.machines} machines, ${set0?.people} people, ${set0?.categories} categories, signed by "${set0?.signedBy}"`
+  })
+
+  await js(`document.querySelector('[data-testid="machine-add"]')?.click()`)
+  await wait(450)
+  await setField('[data-testid="master-field-code"]', 'QA-99')
+  await setField('[data-testid="master-field-name"]', 'QA cooling tower')
+  await setField('[data-testid="master-field-line"]', 'Utilities')
+  await js(`document.querySelector('[data-testid="master-save"]')?.click()`)
+  await wait(1100)
+  const addedMachine = await js(
+    `(document.querySelector('[data-testid="settings-page"]')?.textContent ?? '').includes('QA-99')`
+  )
+  const machineRowsNow = await js(`document.querySelectorAll('[data-testid="machine-row"]').length`)
+  checks.push({
+    name: 'a machine can be added from settings',
+    ok: addedMachine === true && Number(machineRowsNow) === Number(set0?.machines) + 1,
+    detail: `${set0?.machines} -> ${machineRowsNow} machines, visible: ${addedMachine}`
+  })
+
+  // Deleting a machine that has work must be refused, with the count in the message.
+  await js(`document.querySelector('[data-testid="machine-row"] [data-testid="machine-delete"]')?.click()`)
+  await wait(900)
+  const refusal = await js(`document.querySelector('[data-testid="settings-error"]')?.textContent ?? ''`)
+  checks.push({
+    name: 'a machine with tasks cannot be deleted',
+    ok: /still has \d+ task/i.test(String(refusal)),
+    detail: `refused: "${String(refusal).replace(/\s+/g, ' ').slice(0, 60)}"`
+  })
+
+  // …but the one just added, which nobody has worked on, can go.
+  await js(`(() => {
+    const row = [...document.querySelectorAll('[data-testid="machine-row"]')]
+      .find(r => (r.textContent || '').includes('QA-99'))
+    row?.querySelector('[data-testid="machine-delete"]')?.click()
+    return !!row
+  })()`)
+  await wait(1000)
+  const machinesAfterCleanup = await js(`document.querySelectorAll('[data-testid="machine-row"]').length`)
+  checks.push({
+    name: 'an unused machine can be removed',
+    ok: Number(machinesAfterCleanup) === Number(set0?.machines),
+    detail: `rows back to ${machinesAfterCleanup}`
+  })
+  await shot('15-settings')
+
   // 9. Window control IPC round-trip
   const maxState = await js(`window.factooooo.win.isMaximized()`)
   checks.push({ name: 'window IPC round-trip', ok: typeof maxState === 'boolean', detail: `isMaximized=${maxState}` })

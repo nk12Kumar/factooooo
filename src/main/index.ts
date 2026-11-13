@@ -16,6 +16,7 @@ import { looksLikeOurDatabase, restoreBackup, saveBackup, suggestedBackupName } 
 import { buildTodaySheet } from './reports/today-sheet'
 import { buildLabelSheet } from './reports/labels'
 import { monthlyReport } from './db/report'
+import { deleteCategory, deleteMachine, deletePerson, saveCategory, saveMachine, savePerson } from './db/masterdata'
 import { buildReportHtml, buildWorkbook } from './reports/report-export'
 import { isOwnPhoto, photosDir, storePhoto } from './lib/photos'
 import { listParts, partsForPlan } from './db/parts'
@@ -373,6 +374,45 @@ function registerIpc() {
   ipcMain.handle('tasks:technicians', () => listTechnicians(db()))
   ipcMain.handle('tasks:categories', () => listCategories(db()))
   ipcMain.handle('tasks:by-machine', () => statusByMachine(db()))
+
+  ipcMain.handle('master:save', (_e, entity: string, input: unknown) => {
+    const raw = (input ?? {}) as Record<string, unknown>
+    const id = raw.id === undefined || raw.id === null ? undefined : intArg(raw.id, 'id', { min: 1 })
+    if (entity === 'machine') {
+      return saveMachine(db(), {
+        id,
+        code: stringArg(raw.code, 'code', 20),
+        name: stringArg(raw.name, 'name', 80),
+        line: stringArg(raw.line, 'line', 40),
+        location: optionalStringArg(raw.location, 'location', 60),
+        criticality: optionalStringArg(raw.criticality, 'criticality', 12) ?? 'medium'
+      })
+    }
+    if (entity === 'person') {
+      return savePerson(db(), {
+        id,
+        name: stringArg(raw.name, 'name', 80),
+        role: optionalStringArg(raw.role, 'role', 12) ?? 'technician',
+        active: raw.active !== false
+      })
+    }
+    if (entity === 'category') {
+      return saveCategory(db(), {
+        id,
+        name: stringArg(raw.name, 'name', 60),
+        colour: optionalStringArg(raw.colour, 'colour', 9) ?? '#64748b'
+      })
+    }
+    return { ok: false, error: 'Unknown list' }
+  })
+
+  ipcMain.handle('master:remove', (_e, entity: string, id: number) => {
+    const target = intArg(id, 'id', { min: 1 })
+    if (entity === 'machine') return deleteMachine(db(), target)
+    if (entity === 'person') return deletePerson(db(), target)
+    if (entity === 'category') return deleteCategory(db(), target)
+    return { ok: false, error: 'Unknown list' }
+  })
 
   ipcMain.handle('report:month', (_e, year: number, month: number) =>
     monthlyReport(db(), intArg(year, 'year', { min: 2000, max: 2100 }), intArg(month, 'month', { min: 0, max: 11 }))
