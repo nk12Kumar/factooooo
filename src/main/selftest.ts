@@ -628,6 +628,47 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   })
   await shot('12-tasks')
 
+  // 13. Calendar: a real month, with the day's work underneath it
+  await js(`document.querySelector('[data-nav-calendar]')?.click()`)
+  await wait(900)
+  const cal = await js(`({
+    shown: !!document.querySelector('[data-testid="calendar-page"]'),
+    cells: document.querySelectorAll('[data-testid="calendar-cell"]').length,
+    month: (document.querySelector('[data-testid="calendar-month"]')?.textContent ?? '').trim(),
+    busyDays: [...document.querySelectorAll('[data-testid="calendar-cell"]')]
+      .filter(c => /MC-/.test(c.textContent || '')).length
+  })`)
+  checks.push({
+    name: 'the calendar draws a whole month',
+    ok: cal?.shown === true && Number(cal?.cells) === 42,
+    detail: `${cal?.month}, ${cal?.cells} day cells`
+  })
+  checks.push({
+    name: 'days with maintenance are marked',
+    ok: Number(cal?.busyDays) > 0,
+    detail: `${cal?.busyDays} days carry jobs`
+  })
+
+  await js(`[...document.querySelectorAll('[data-testid="calendar-cell"]')].find(c => /MC-/.test(c.textContent || ''))?.click()`)
+  await wait(600)
+  const dayList = await js(`document.querySelectorAll('[data-testid="calendar-day-list"] li').length`)
+  checks.push({
+    name: 'clicking a day lists that day’s jobs',
+    ok: Number(dayList) > 0,
+    detail: `${dayList} jobs in the selected day`
+  })
+
+  const monthBefore = cal?.month
+  await js(`document.querySelector('[data-testid="calendar-prev"]')?.click()`)
+  await wait(700)
+  const monthAfter = await js(`(document.querySelector('[data-testid="calendar-month"]')?.textContent ?? '').trim()`)
+  checks.push({
+    name: 'the calendar can be moved to another month',
+    ok: String(monthAfter) !== String(monthBefore) && String(monthAfter).length > 3,
+    detail: `${monthBefore} -> ${monthAfter}`
+  })
+  await shot('13-calendar')
+
   // 9. Window control IPC round-trip
   const maxState = await js(`window.factooooo.win.isMaximized()`)
   checks.push({ name: 'window IPC round-trip', ok: typeof maxState === 'boolean', detail: `isMaximized=${maxState}` })
