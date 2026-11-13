@@ -384,7 +384,7 @@ export function saveTask(db: Db, input: TaskInput): SaveResult {
       `INSERT INTO tasks (machine_id, category_id, technician_id, title, description, planned_start,
         planned_end, actual_start, actual_end, priority, status, progress, remarks, delay_reason,
         photo_path, created_at, updated_at, source)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sim')`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'user')`
     )
     .run(...fields, now, now)
 
@@ -485,4 +485,33 @@ export function machineHistory(db: Db, machineId: number): MachineRecord | null 
       lastAt: r.last_at
     }))
   }
+}
+
+/**
+ * Removing the demonstration work.
+ *
+ * Seeded rows carry source='demo' and anything a person types carries source='user', so this deletes
+ * exactly the sample plant and never a real job. A database created before that marking existed has
+ * everything as 'sim' and is reported honestly rather than guessed at.
+ */
+export function demoTaskCount(db: Db): number {
+  const row = db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE source = 'demo'").get() as { n: number }
+  return row.n
+}
+
+export function clearDemoTasks(db: Db): { ok: boolean; removed: number; error?: string } {
+  const row = db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE source = 'demo'").get() as { n: number }
+  if (row.n === 0) {
+    const legacy = db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE source = 'sim'").get() as { n: number }
+    return {
+      ok: false,
+      removed: 0,
+      error:
+        legacy.n > 0
+          ? 'This database was created before sample work was marked. Delete the demonstration rows by hand — nothing here can tell them apart from your own.'
+          : 'There is no sample work left in this database.'
+    }
+  }
+  db.prepare("DELETE FROM tasks WHERE source = 'demo'").run()
+  return { ok: true, removed: row.n }
 }

@@ -45,6 +45,8 @@ const api: FactoooooApi = {
     machines: () => ipcRenderer.invoke('tasks:machines'),
     technicians: () => ipcRenderer.invoke('tasks:technicians'),
     machineHistory: (machineId: number) => ipcRenderer.invoke('tasks:machine-history', machineId),
+    demoCount: () => ipcRenderer.invoke('tasks:demo-count'),
+    clearDemo: () => ipcRenderer.invoke('tasks:clear-demo'),
     categories: () => ipcRenderer.invoke('tasks:categories'),
     byMachine: () => ipcRenderer.invoke('tasks:by-machine')
   },

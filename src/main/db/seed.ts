@@ -326,7 +326,7 @@ export function seedDemoData(db: Db): void {
       `INSERT INTO tasks (machine_id, category_id, technician_id, title, description, planned_start,
         planned_end, actual_start, actual_end, priority, status, progress, remarks, delay_reason,
         created_at, updated_at, source)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sim')`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'demo')`
     )
 
     // Twenty-four jobs spread across the last six weeks and the next three, with a believable mix of

@@ -505,6 +505,32 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
     detail: dataCard?.path ?? 'no path'
   })
 
+  // 15e2. Sample work can be cleared, but only after it asks
+  await js(`document.querySelector('[data-nav-settings]')?.click()`)
+  await wait(900)
+  const demoCard = await js(`(async () => ({
+    button: !!document.querySelector('[data-testid="settings-clear-demo"]'),
+    count: await window.factooooo.tasks.demoCount()
+  }))()`)
+  await js(`document.querySelector('[data-testid="settings-clear-demo"]')?.click()`)
+  await wait(500)
+  const demoConfirm = await js(`(async () => ({
+    dialog: !!document.querySelector('[data-testid="settings-clear-demo-confirm"]'),
+    stillThere: await window.factooooo.tasks.demoCount()
+  }))()`)
+  // cancel: the run must not destroy its own fixture mid-way
+  await js(`[...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Cancel')?.click()`)
+  await wait(400)
+  checks.push({
+    name: 'sample work can be cleared, and it asks first',
+    ok:
+      demoCard?.button === true &&
+      Number(demoCard?.count) === 24 &&
+      demoConfirm?.dialog === true &&
+      Number(demoConfirm?.stillThere) === 24,
+    detail: `${demoCard?.count} sample orders, confirmation shown ${demoConfirm?.dialog}, nothing removed until confirmed`
+  })
+
   // 15f. Appearance: theme, accent and density, applied and remembered
   const appearanceCard = await js(`!!document.querySelector('[data-testid="settings-appearance"]')`)
   await js(`document.querySelector('[data-testid="ui-theme-dark"]')?.click()`)

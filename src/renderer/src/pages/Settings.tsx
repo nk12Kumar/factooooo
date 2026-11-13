@@ -29,6 +29,8 @@ export default function Settings() {
   const [where, setWhere] = useState<{ dir: string; db: string; bytes: number } | null>(null)
   const [ui, setUi] = useState<UiPrefs>({ theme: 'light', accent: 'teal', density: 'comfortable' })
   const [restoring, setRestoring] = useState(false)
+  const [demoCount, setDemoCount] = useState(0)
+  const [clearing, setClearing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -48,6 +50,7 @@ export default function Settings() {
 
   useEffect(() => {
     void window.factooooo.data.location().then(setWhere)
+    void window.factooooo.tasks.demoCount().then(setDemoCount)
     void load()
   }, [load])
 
@@ -58,6 +61,24 @@ export default function Settings() {
     applyAppearance(next)
     try {
       await window.factooooo.settings.setUi(next)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const clearSample = async () => {
+    setError(null)
+    setMessage(null)
+    try {
+      const res = await window.factooooo.tasks.clearDemo()
+      setClearing(false)
+      if (res.ok) {
+        setMessage(`Removed ${res.removed} sample work order${res.removed === 1 ? '' : 's'}. Your own work was not touched.`)
+        setDemoCount(0)
+        void load()
+      } else {
+        setError(res.error ?? 'Nothing was removed.')
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     }
@@ -288,6 +309,46 @@ export default function Settings() {
           </button>
           <span className="text-[11px] text-slate-500">A backup is a single file you can copy to a USB stick.</span>
         </div>
+
+        {demoCount > 0 && !clearing && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md bg-amber-50 px-2.5 py-2">
+            <span className="text-[11.5px] text-amber-900">
+              {demoCount} sample work order{demoCount === 1 ? '' : 's'} from the demonstration plant are still here.
+            </span>
+            <button
+              onClick={() => setClearing(true)}
+              data-testid="settings-clear-demo"
+              className="rounded border border-amber-400 px-2 py-1 text-[11.5px] font-medium text-amber-900 hover:bg-amber-100"
+            >
+              Remove them
+            </button>
+          </div>
+        )}
+
+        {clearing && (
+          <div role="dialog" className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2">
+            <p className="text-[12px] font-medium text-amber-900">Remove {demoCount} sample work orders?</p>
+            <p className="mt-0.5 text-[11.5px] text-amber-800">
+              Only the demonstration rows go: anything you typed yourself stays, and your machines, people and
+              categories are untouched. Take a backup first if you are unsure.
+            </p>
+            <div className="mt-1.5 flex gap-2">
+              <button
+                onClick={() => void clearSample()}
+                data-testid="settings-clear-demo-confirm"
+                className="rounded bg-amber-700 px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-amber-800"
+              >
+                Remove the sample work
+              </button>
+              <button
+                onClick={() => setClearing(false)}
+                className="rounded border border-amber-400 px-2.5 py-1 text-[11.5px] text-amber-900 hover:bg-amber-100"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
 
         {restoring && (
           <div role="dialog" className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2">
