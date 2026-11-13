@@ -122,6 +122,12 @@ function TaskDialog({
       setError('Choose the machine this task is for.')
       return
     }
+    // The database clamps silently, which is right for a bad import and wrong for a person who has just
+    // typed 150 and would never learn that it was corrected behind their back.
+    if (!Number.isFinite(form.progress) || form.progress < 0 || form.progress > 100) {
+      setError('Progress must be a percentage between 0 and 100.')
+      return
+    }
     setSaving(true)
     try {
       const res = await window.factooooo.tasks.save({
