@@ -87,6 +87,8 @@ export interface FactoooooApi {
     machines: () => Promise<Machine[]>
     technicians: () => Promise<Technician[]>
     machineHistory: (machineId: number) => Promise<MachineRecord | null>
+    demoCount: () => Promise<number>
+    clearDemo: () => Promise<{ ok: boolean; removed: number; error?: string }>
     categories: () => Promise<Category[]>
     byMachine: () => Promise<{ code: string; name: string; total: number; completed: number; overdue: number }[]>
   }

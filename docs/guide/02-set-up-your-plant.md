@@ -70,13 +70,13 @@ Five good categories beat twenty. If everything is a category, nothing is.
 The twenty-four sample work orders are the last thing to remove. Do it **after** your machines exist, so
 you are replacing them with real work rather than an empty screen.
 
-Two ways:
+**Settings → Your data → Remove them.** It asks first, tells you how many will go, and deletes only the
+demonstration rows: work you typed stays, and your machines, people and categories are untouched.
 
-- **By hand:** in **Tasks**, delete each sample row with the bin icon.
-- **In one go:** the **Classic workspace** entry in the sidebar still contains *Reset demo data*, which
-  empties the tables and re-seeds the demonstration. Do not use it yet if you have already entered real
-  work — it clears everything, not just the sample rows. A one-click "clear sample data" is planned; until
-  then, deleting by hand is the safe route.
+If you would rather remove them one at a time, the bin icon in **Tasks** does the same job by hand.
+
+> A database created before 0.15 marks its rows differently, and the button will say so rather than guess.
+> In that case delete the sample rows by hand once; the marking is correct from then on.
 
 ## Step 6 — Check your setup
 
