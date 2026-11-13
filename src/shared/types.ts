@@ -63,6 +63,8 @@ export interface FactoooooApi {
   report: {
     todaySheet: () => Promise<FileResult>
     labels: () => Promise<FileResult>
+    month: (year: number, month: number) => Promise<MonthlyReport>
+    export: (kind: 'pdf' | 'excel', targetPath?: string) => Promise<FileResult>
   }
   parts: {
     list: () => Promise<PartRow[]>
@@ -272,6 +274,35 @@ export interface TaskInput {
   progress: number
   remarks?: string | null
   delayReason?: string | null
+}
+
+export interface MachineLine {
+  code: string
+  name: string
+  total: number
+  completed: number
+  overdue: number
+  completionPct: number
+}
+
+export interface MonthlyReport {
+  year: number
+  month: number
+  label: string
+  from: string
+  to: string
+  total: number
+  completed: number
+  inProgress: number
+  delayed: number
+  notStarted: number
+  overdue: number
+  completionPct: number
+  onTime: number
+  late: number
+  avgSlipDays: number
+  machines: MachineLine[]
+  tasks: TaskRow[]
 }
 
 export interface DashboardData {

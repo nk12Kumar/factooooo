@@ -669,6 +669,48 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   })
   await shot('13-calendar')
 
+  // 14. Reports, and both real exports written to disk
+  await js(`document.querySelector('[data-nav-reports]')?.click()`)
+  await wait(1100)
+  const rep = await js(`({
+    shown: !!document.querySelector('[data-testid="reports-page"]'),
+    month: (document.querySelector('[data-testid="report-month"]')?.textContent ?? '').trim(),
+    machines: document.querySelectorAll('[data-testid="report-machine-row"]').length,
+    tasks: document.querySelectorAll('[data-testid="report-task-row"]').length,
+    hasPdf: !!document.querySelector('[data-testid="export-pdf"]'),
+    hasExcel: !!document.querySelector('[data-testid="export-excel"]')
+  })`)
+  checks.push({
+    name: 'the monthly report renders its tables',
+    ok: rep?.shown === true && Number(rep?.machines) > 0 && Number(rep?.tasks) > 0,
+    detail: `${rep?.month}: ${rep?.machines} machine lines, ${rep?.tasks} tasks`
+  })
+  checks.push({
+    name: 'both export buttons are available',
+    ok: rep?.hasPdf === true && rep?.hasExcel === true,
+    detail: `pdf ${rep?.hasPdf}, excel ${rep?.hasExcel}`
+  })
+
+  const exported = await js(`(async () => {
+    const info = await window.factooooo.system.info()
+    const dir = info.storage.dataDir
+    const excel = await window.factooooo.report.export('excel', dir + '/qa-report.xlsx')
+    const pdf = await window.factooooo.report.export('pdf', dir + '/qa-report.pdf')
+    return { excel: { ok: excel.ok, bytes: excel.bytes ?? 0, error: excel.error ?? null },
+             pdf: { ok: pdf.ok, bytes: pdf.bytes ?? 0, error: pdf.error ?? null } }
+  })()`)
+  checks.push({
+    name: 'the Excel export writes a real workbook',
+    ok: exported?.excel?.ok === true && Number(exported?.excel?.bytes) > 4000,
+    detail: `${exported?.excel?.bytes} bytes${exported?.excel?.error ? ` (${exported.excel.error})` : ''}`
+  })
+  checks.push({
+    name: 'the PDF export writes a real document',
+    ok: exported?.pdf?.ok === true && Number(exported?.pdf?.bytes) > 2000,
+    detail: `${exported?.pdf?.bytes} bytes${exported?.pdf?.error ? ` (${exported.pdf.error})` : ''}`
+  })
+  await shot('14-reports')
+
   // 9. Window control IPC round-trip
   const maxState = await js(`window.factooooo.win.isMaximized()`)
   checks.push({ name: 'window IPC round-trip', ok: typeof maxState === 'boolean', detail: `isMaximized=${maxState}` })
