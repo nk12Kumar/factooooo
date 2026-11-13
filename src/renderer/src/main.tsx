@@ -1,13 +1,18 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import { HashRouter } from 'react-router-dom'
 import App from './App'
 import './styles/theme.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <HashRouter>
-      <App />
-    </HashRouter>
+    <App />
   </React.StrictMode>
 )
+
+// Report when the workspace is actually on screen. Startup is measured from the renderer's own
+// timeline, so the number that gets logged is the one a user would feel.
+requestAnimationFrame(() => {
+  requestAnimationFrame(() => {
+    void window.factooooo?.system?.firstPaint?.()
+  })
+})

@@ -14,6 +14,18 @@ files:
 asar: true
 compression: normal
 
+# Chromium ships a locale pack per language; this app speaks seven, so the other ~40 are dead weight
+# in both the download and the startup path.
+electronLanguages:
+  - en-US
+  - en-GB
+  - de
+  - fr
+  - es
+  - ja
+  - zh-CN
+  - ta
+
 win:
   target:
     # Single-file portable build: double-click to run, nothing to install.
