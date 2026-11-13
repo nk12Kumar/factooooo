@@ -324,7 +324,8 @@ export function saveTask(db: Db, input: TaskInput): SaveResult {
     status,
     progress,
     (input.remarks ?? '').trim() || null,
-    (input.delayReason ?? '').trim() || null
+    (input.delayReason ?? '').trim() || null,
+    input.photoPath || null
   ]
 
   const warnings: string[] = []
@@ -369,7 +370,7 @@ export function saveTask(db: Db, input: TaskInput): SaveResult {
     db.prepare(
       `UPDATE tasks SET machine_id = ?, category_id = ?, technician_id = ?, title = ?, description = ?,
         planned_start = ?, planned_end = ?, actual_start = ?, actual_end = ?, priority = ?, status = ?,
-        progress = ?, remarks = ?, delay_reason = ?, updated_at = ?
+        progress = ?, remarks = ?, delay_reason = ?, photo_path = COALESCE(?, photo_path), updated_at = ?
        WHERE id = ?`
     ).run(...fields, now, input.id)
     writeParts(input.id)
@@ -381,8 +382,8 @@ export function saveTask(db: Db, input: TaskInput): SaveResult {
     .prepare(
       `INSERT INTO tasks (machine_id, category_id, technician_id, title, description, planned_start,
         planned_end, actual_start, actual_end, priority, status, progress, remarks, delay_reason,
-        created_at, updated_at, source)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sim')`
+        photo_path, created_at, updated_at, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sim')`
     )
     .run(...fields, now, now)
 
