@@ -127,3 +127,170 @@
     background-size: 44px 44px;
   }
 }
+
+/* ------------------------------------------------------------------ appearance
+ * Theme, accent and density are applied to <html> as data attributes. The shell was always dark; the
+ * content area was always light. Rather than rewrite every screen with dark: variants, the handful of
+ * utility classes the pages actually use are remapped here — one place to look when something is the
+ * wrong colour, instead of four hundred.
+ *
+ * Accent recolours --color-teal, which every accent in the app already reads.
+ */
+
+html[data-accent='blue'] {
+  --color-teal: #38bdf8;
+  --color-teal-deep: #0284c7;
+  --color-teal-soft: #bae6fd;
+}
+html[data-accent='violet'] {
+  --color-teal: #a78bfa;
+  --color-teal-deep: #7c3aed;
+  --color-teal-soft: #ddd6fe;
+}
+html[data-accent='amber'] {
+  --color-teal: #fbbf24;
+  --color-teal-deep: #b45309;
+  --color-teal-soft: #fde68a;
+}
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+html[data-theme='dark'] body {
+  background: #0b1220;
+  color: #e6edf7;
+}
+
+/* surfaces */
+html[data-theme='dark'] .bg-white {
+  background-color: #121a27 !important;
+}
+html[data-theme='dark'] .bg-slate-50 {
+  background-color: #0b1220 !important;
+}
+html[data-theme='dark'] .bg-slate-100 {
+  background-color: #1b2436 !important;
+}
+html[data-theme='dark'] .hover\:bg-slate-50:hover {
+  background-color: #1a2333 !important;
+}
+html[data-theme='dark'] .hover\:bg-slate-100:hover {
+  background-color: #212c40 !important;
+}
+
+/* selection and emphasis */
+html[data-theme='dark'] .bg-sky-50,
+html[data-theme='dark'] .bg-sky-50\/70 {
+  background-color: rgba(56, 189, 248, 0.14) !important;
+}
+
+/* lines */
+html[data-theme='dark'] [class*='border-slate-200'] {
+  border-color: #22304a !important;
+}
+html[data-theme='dark'] [class*='border-slate-300'] {
+  border-color: #2d3d5c !important;
+}
+html[data-theme='dark'] [class*='border-slate-100'] {
+  border-color: #1a2536 !important;
+}
+html[data-theme='dark'] [class*='ring-slate-200'] {
+  --tw-ring-color: #22304a !important;
+}
+html[data-theme='dark'] .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #1a2536 !important;
+}
+html[data-theme='dark'] [class*='border-sky-300'],
+html[data-theme='dark'] [class*='ring-sky-200'] {
+  border-color: rgba(56, 189, 248, 0.5) !important;
+  --tw-ring-color: rgba(56, 189, 248, 0.35) !important;
+}
+
+/* text */
+html[data-theme='dark'] [class*='text-slate-900'],
+html[data-theme='dark'] [class*='text-slate-800'] {
+  color: #e9eefb !important;
+}
+html[data-theme='dark'] [class*='text-slate-700'] {
+  color: #c8d3e6 !important;
+}
+html[data-theme='dark'] [class*='text-slate-600'],
+html[data-theme='dark'] [class*='text-slate-500'] {
+  color: #93a3bd !important;
+}
+html[data-theme='dark'] [class*='text-slate-400'] {
+  color: #7688a3 !important;
+}
+
+/* form controls */
+html[data-theme='dark'] input,
+html[data-theme='dark'] select,
+html[data-theme='dark'] textarea {
+  background-color: #0f1725;
+  color: #e9eefb;
+  border-color: #2a3852;
+}
+html[data-theme='dark'] input::placeholder {
+  color: #6b7c96;
+}
+
+/* status tints: translucent rather than pastel, so they read on a dark card */
+html[data-theme='dark'] [class*='bg-emerald-50'] {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+}
+html[data-theme='dark'] [class*='bg-amber-50'] {
+  background-color: rgba(245, 158, 11, 0.14) !important;
+}
+html[data-theme='dark'] [class*='bg-rose-50'] {
+  background-color: rgba(244, 63, 94, 0.14) !important;
+}
+html[data-theme='dark'] [class*='bg-orange-50'] {
+  background-color: rgba(249, 115, 22, 0.14) !important;
+}
+html[data-theme='dark'] [class*='text-emerald-700'] {
+  color: #6ee7b7 !important;
+}
+html[data-theme='dark'] [class*='text-amber-700'],
+html[data-theme='dark'] [class*='text-amber-600'] {
+  color: #fcd34d !important;
+}
+html[data-theme='dark'] [class*='text-rose-700'] {
+  color: #fda4af !important;
+}
+html[data-theme='dark'] [class*='text-orange-700'],
+html[data-theme='dark'] [class*='text-orange-600'] {
+  color: #fdba74 !important;
+}
+html[data-theme='dark'] [class*='text-sky-700'] {
+  color: #7dd3fc !important;
+}
+
+/* dialogs and overlays */
+html[data-theme='dark'] .bg-slate-900\/30 {
+  background-color: rgba(3, 7, 18, 0.6) !important;
+}
+
+/* ------------------------------------------------------------------ density */
+
+html[data-density='compact'] .py-2\.5 {
+  padding-top: 0.35rem;
+  padding-bottom: 0.35rem;
+}
+html[data-density='compact'] .py-3 {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+html[data-density='compact'] .p-5 {
+  padding: 0.9rem;
+}
+html[data-density='compact'] .p-4 {
+  padding: 0.8rem;
+}
+html[data-density='compact'] .mb-3\.5 {
+  margin-bottom: 0.6rem;
+}
+html[data-density='compact'] td,
+html[data-density='compact'] th {
+  line-height: 1.25;
+}

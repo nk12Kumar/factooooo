@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { FactoooooApi } from '../shared/types'
+import type { FactoooooApi, UiPrefs } from '../shared/types'
 
 const api: FactoooooApi = {
   system: {
@@ -11,7 +11,8 @@ const api: FactoooooApi = {
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),
     setTechnician: (name: string) => ipcRenderer.invoke('settings:set-technician', name),
-    setUser: (id: number) => ipcRenderer.invoke('settings:set-user', id)
+    setUser: (id: number) => ipcRenderer.invoke('settings:set-user', id),
+    setUi: (prefs: UiPrefs) => ipcRenderer.invoke('settings:set-ui', prefs)
   },
   search: {
     query: (query: string) => ipcRenderer.invoke('search:query', query)
@@ -22,8 +23,6 @@ const api: FactoooooApi = {
     location: () => ipcRenderer.invoke('data:location')
   },
   report: {
-    todaySheet: () => ipcRenderer.invoke('report:today-sheet'),
-    labels: () => ipcRenderer.invoke('report:labels'),
     month: (year: number, month: number) => ipcRenderer.invoke('report:month', year, month),
     export: (kind: 'pdf' | 'excel', targetPath?: string) =>
       ipcRenderer.invoke('report:export', kind, targetPath),
@@ -52,29 +51,6 @@ const api: FactoooooApi = {
   photos: {
     pick: () => ipcRenderer.invoke('photos:pick'),
     open: (path: string) => ipcRenderer.invoke('photos:open', path)
-  },
-  maintenance: {
-    summary: () => ipcRenderer.invoke('maintenance:summary'),
-    schedule: () => ipcRenderer.invoke('maintenance:schedule'),
-    assets: () => ipcRenderer.invoke('maintenance:assets'),
-    history: (limit?: number) => ipcRenderer.invoke('maintenance:history', limit ?? 40),
-    complete: (planId: number, extras?: unknown) => ipcRenderer.invoke('maintenance:complete', planId, extras),
-    planParts: (planId: number) => ipcRenderer.invoke('maintenance:plan-parts', planId),
-    annotate: (historyId: number, detail: unknown) =>
-      ipcRenderer.invoke('maintenance:annotate', historyId, detail),
-    resetDemo: () => ipcRenderer.invoke('maintenance:reset-demo'),
-    today: (horizonDays?: number) => ipcRenderer.invoke('maintenance:today', horizonDays ?? 7),
-    defer: (planId: number, days: number, reason: string) =>
-      ipcRenderer.invoke('maintenance:defer', planId, days, reason),
-    skip: (planId: number, reason: string) => ipcRenderer.invoke('maintenance:skip', planId, reason),
-    meter: (assetId: number, hours: number | null, cycles: number | null) =>
-      ipcRenderer.invoke('maintenance:meter', assetId, hours, cycles)
-  },
-  assistant: {
-    search: (query: string, assetTag?: string) => ipcRenderer.invoke('assistant:search', query, assetTag),
-    ask: (query: string, assetTag?: string) => ipcRenderer.invoke('assistant:ask', query, assetTag),
-    lookup: (query: string) => ipcRenderer.invoke('assistant:lookup', query),
-    suggestions: () => ipcRenderer.invoke('assistant:suggestions')
   },
   win: {
     minimize: () => ipcRenderer.invoke('window:minimize'),

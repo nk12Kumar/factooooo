@@ -58,7 +58,7 @@ export default function TitleBar() {
         title="Search maintenance guides (Ctrl+K)"
       >
         <Search size={12} />
-        <span className="text-[11px]">Search guides…</span>
+        <span className="text-[11px]">Search machines and jobs…</span>
         <span className="num ml-auto rounded border border-line/80 px-1 text-[9px]">Ctrl K</span>
       </button>
 

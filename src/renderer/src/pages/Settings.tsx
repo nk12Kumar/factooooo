@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Check, Database, Download, Pencil, Plus, Trash2, Upload, UserCheck, Wrench, X } from 'lucide-react'
-import type { Category, Machine, Technician } from '@shared/types'
+import { Check, Database, Download, Palette, Pencil, Plus, Trash2, Upload, UserCheck, Wrench, X } from 'lucide-react'
+import type { Category, Machine, Technician, UiPrefs } from '@shared/types'
+import { applyAppearance } from '@/lib/appearance'
 
 /**
  * Settings: the three lists everything else depends on, plus the name that signs the record.
@@ -26,6 +27,7 @@ export default function Settings() {
   const [draft, setDraft] = useState<Draft | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [where, setWhere] = useState<{ dir: string; db: string; bytes: number } | null>(null)
+  const [ui, setUi] = useState<UiPrefs>({ theme: 'light', accent: 'teal', density: 'comfortable' })
   const [restoring, setRestoring] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -41,12 +43,25 @@ export default function Settings() {
     setPeople(p)
     setCategories(c)
     setTechnician(s.technician)
+    if (s.ui) setUi(s.ui)
   }, [])
 
   useEffect(() => {
     void window.factooooo.data.location().then(setWhere)
     void load()
   }, [load])
+
+  /** Appearance applies on click, then is saved. Nobody should have to press "apply" to see a theme. */
+  const chooseUi = async (patch: Partial<UiPrefs>) => {
+    const next = { ...ui, ...patch }
+    setUi(next)
+    applyAppearance(next)
+    try {
+      await window.factooooo.settings.setUi(next)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
 
   const doBackup = async () => {
     setError(null)
@@ -135,6 +150,84 @@ export default function Settings() {
           {error ?? message}
         </div>
       )}
+
+      {/* appearance */}
+      <section className="mt-4 rounded-xl bg-white p-4 ring-1 ring-slate-200" data-testid="settings-appearance">
+        <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900">
+          <Palette size={13} className="text-slate-400" /> Appearance
+        </h2>
+        <p className="mt-0.5 text-[11.5px] text-slate-500">
+          Saved with the database, so a restored backup looks the way it did.
+        </p>
+
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          <div>
+            <span className="eyebrow block pb-1">Theme</span>
+            <div className="flex gap-1">
+              {(['light', 'dark', 'system'] as const).map((choice) => (
+                <button
+                  key={choice}
+                  onClick={() => void chooseUi({ theme: choice })}
+                  data-testid={`ui-theme-${choice}`}
+                  className={`flex-1 rounded-md border px-2 py-1.5 text-[11.5px] capitalize ${
+                    ui.theme === choice
+                      ? 'border-sky-300 bg-sky-50 font-medium text-slate-900'
+                      : 'border-slate-200 text-slate-600 hover:border-slate-300'
+                  }`}
+                >
+                  {choice === 'system' ? 'Follow Windows' : choice}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <span className="eyebrow block pb-1">Accent</span>
+            <div className="flex gap-1.5">
+              {(
+                [
+                  ['teal', '#2dd4bf'],
+                  ['blue', '#38bdf8'],
+                  ['violet', '#a78bfa'],
+                  ['amber', '#fbbf24']
+                ] as const
+              ).map(([choice, colour]) => (
+                <button
+                  key={choice}
+                  onClick={() => void chooseUi({ accent: choice })}
+                  data-testid={`ui-accent-${choice}`}
+                  title={choice}
+                  aria-label={`Accent ${choice}`}
+                  className={`h-8 w-8 rounded-full border-2 ${
+                    ui.accent === choice ? 'border-slate-800' : 'border-transparent'
+                  }`}
+                  style={{ backgroundColor: colour }}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <span className="eyebrow block pb-1">Row spacing</span>
+            <div className="flex gap-1">
+              {(['comfortable', 'compact'] as const).map((choice) => (
+                <button
+                  key={choice}
+                  onClick={() => void chooseUi({ density: choice })}
+                  data-testid={`ui-density-${choice}`}
+                  className={`flex-1 rounded-md border px-2 py-1.5 text-[11.5px] capitalize ${
+                    ui.density === choice
+                      ? 'border-sky-300 bg-sky-50 font-medium text-slate-900'
+                      : 'border-slate-200 text-slate-600 hover:border-slate-300'
+                  }`}
+                >
+                  {choice}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* who signs the record */}
       <section className="mt-4 rounded-xl bg-white p-4 ring-1 ring-slate-200">

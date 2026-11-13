@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openDb, type Db } from '../db/driver'
 import { migrate } from '../db/schema'
 import { seedDemoData } from '../db/seed'
-import { completePlan, getHistory, getSchedule } from '../db/maintenance'
+import { listMachines, listTasks, saveTask } from '../db/tasks'
 import { dbFile, looksLikeOurDatabase, restoreBackup, saveBackup, suggestedBackupName } from './backup'
 
 /**
@@ -64,14 +64,23 @@ describe('backup', () => {
 describe('restore', () => {
   it('brings data back exactly as it was saved', () => {
     let db = makeDb()
-    const before = getHistory(db, 500).length
+    const before = listTasks(db).length
     const target = join(backupDir, 'snapshot.db')
     expect(saveBackup(dir, target, () => db.exec('PRAGMA wal_checkpoint(TRUNCATE)')).ok).toBe(true)
 
-    // Diverge from the backup: complete a job, which adds history and moves the schedule.
-    const plan = getSchedule(db).find((p) => p.state === 'overdue')!
-    completePlan(db, plan.planId, 'Neeraj')
-    expect(getHistory(db, 500).length).toBe(before + 1)
+    // Diverge from the backup by adding a work order that must not survive the restore.
+    const machine = listMachines(db)[0]
+    const added = saveTask(db, {
+      machineId: machine.id,
+      title: 'Work added after the backup',
+      plannedStart: '2026-11-01',
+      plannedEnd: '2026-11-02',
+      priority: 'low',
+      status: 'not_started',
+      progress: 0
+    })
+    expect(added.ok).toBe(true)
+    expect(listTasks(db).length).toBe(before + 1)
     db.close()
 
     const result = restoreBackup(dir, target, 'test-stamp')
@@ -80,7 +89,8 @@ describe('restore', () => {
 
     db = openDb(dbFile(dir))
     migrate(db)
-    expect(getHistory(db, 500).length).toBe(before)
+    expect(listTasks(db).length).toBe(before)
+    expect(listTasks(db).some((t) => t.title === 'Work added after the backup')).toBe(false)
     db.close()
 
     // The replaced database is kept, not thrown away: a wrong restore is recoverable.
@@ -89,7 +99,7 @@ describe('restore', () => {
 
   it('refuses a file that is not one of ours, and leaves the live data alone', () => {
     const db = makeDb()
-    const before = getHistory(db, 500).length
+    const before = listTasks(db).length
     const junk = join(backupDir, 'notes.db')
     writeFileSync(junk, 'this is not a database')
     db.close()
@@ -100,7 +110,7 @@ describe('restore', () => {
 
     const again = openDb(dbFile(dir))
     migrate(again)
-    expect(getHistory(again, 500).length).toBe(before)
+    expect(listTasks(again).length).toBe(before)
     again.close()
   })
 })

@@ -10,7 +10,6 @@ import {
   Lock,
   Wrench
 } from 'lucide-react'
-import { PRIMARY, LATER } from '@/lib/modules'
 import type { CurrentUser } from '@shared/types'
 import { useUi } from '@/store/ui'
 
@@ -66,7 +65,6 @@ export default function Sidebar({
     })
   }, [loaded])
   const toggle = useUi((s) => s.toggleSidebar)
-  const Primary = PRIMARY.icon
 
   const upcoming: { id: string; label: string }[] = []
 
@@ -209,43 +207,12 @@ export default function Sidebar({
             in the work-order screens, and the code is deleted in the next change rather than left reachable
             and untested. */}
 
-        <div className="mt-5">
-          {!collapsed ? (
-            <div className="flex items-center justify-between px-2.5 pb-1.5">
-              <span className="eyebrow">Later</span>
-              <Lock size={9.5} className="text-ink-mute/60" />
-            </div>
-          ) : (
-            <div className="mx-auto mb-2 h-px w-6 bg-line" />
-          )}
+        {!collapsed && (
+          <p className="px-2.5 pt-4 text-[10px] leading-snug text-ink-mute/60">
+            Planner, inventory and machine connections are not built. Nothing here shows fake figures.
+          </p>
+        )}
 
-          <ul className="space-y-0.5">
-            {LATER.map((m) => {
-              const Icon = m.icon
-              return (
-                <li key={m.id}>
-                  <div
-                    title={collapsed ? `${m.title} — not built yet` : m.note}
-                    aria-disabled="true"
-                    data-module-later={m.id}
-                    className={[
-                      'flex cursor-not-allowed select-none items-center rounded-md text-[12.5px] text-ink-mute/45',
-                      collapsed ? 'h-9 justify-center' : 'h-8 gap-2.5 px-2.5'
-                    ].join(' ')}
-                  >
-                    <Icon size={14.5} strokeWidth={1.7} className="shrink-0 opacity-70" />
-                    {!collapsed && <span className="truncate">{m.short}</span>}
-                    {!collapsed && (
-                      <span className="num ml-auto shrink-0 rounded border border-line/70 px-1 text-[8.5px] tracking-wide text-ink-mute/50">
-                        LATER
-                      </span>
-                    )}
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        </div>
       </nav>
 
       <div className="border-t border-line/70 p-2">
@@ -275,17 +242,17 @@ export default function Sidebar({
               <span className="eyebrow">Data</span>
               <span className="flex items-center gap-1.5">
                 <span className="h-1.5 w-1.5 rounded-full bg-teal shadow-[0_0_6px_#2dd4bf]" />
-                <span className="text-[10px] font-semibold tracking-wide text-teal">SIMULATED</span>
+                <span className="text-[10px] font-semibold tracking-wide text-teal">LOCAL</span>
               </span>
             </div>
             <p className="mt-1 text-[10.5px] leading-snug text-ink-mute">
-              Demonstration plant data. No machine connection.
+              Stored on this computer. Nothing leaves it.
             </p>
           </div>
         ) : (
           <div
             className="mx-auto grid h-8 w-8 place-items-center rounded-md border border-teal/30 bg-teal/10"
-            title="Simulated data — no hardware connected"
+            title="Stored on this computer — nothing leaves it"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-teal" />
           </div>

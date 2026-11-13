@@ -505,6 +505,70 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
     detail: dataCard?.path ?? 'no path'
   })
 
+  // 15f. Appearance: theme, accent and density, applied and remembered
+  const appearanceCard = await js(`!!document.querySelector('[data-testid="settings-appearance"]')`)
+  await js(`document.querySelector('[data-testid="ui-theme-dark"]')?.click()`)
+  await wait(700)
+  const dark = await js(`(async () => ({
+    attr: document.documentElement.dataset.theme ?? '',
+    stored: (await window.factooooo.settings.get()).ui?.theme ?? '',
+    surface: getComputedStyle(document.querySelector('[data-testid="settings-appearance"]')).backgroundColor
+  }))()`)
+  checks.push({
+    name: 'dark mode applies and is remembered',
+    ok: appearanceCard === true && dark?.attr === 'dark' && dark?.stored === 'dark' && dark?.surface !== 'rgb(255, 255, 255)',
+    detail: `theme ${dark?.attr}, stored ${dark?.stored}, card ${dark?.surface}`
+  })
+  const visibility = await js(`(() => {
+    const el = document.querySelector('[data-testid="settings-appearance"] h2')
+    const style = el ? getComputedStyle(el) : null
+    return { colour: style?.color ?? '', bg: getComputedStyle(document.body).backgroundColor }
+  })()`)
+  checks.push({
+    name: 'dark mode text stays readable',
+    ok: String(visibility?.colour) !== 'rgb(15, 23, 42)',
+    detail: `heading ${visibility?.colour}, body ${visibility?.bg}`
+  })
+  await shot('15f-dark-mode')
+
+  await js(`document.querySelector('[data-testid="ui-accent-blue"]')?.click()`)
+  await wait(600)
+  const accent = await js(`(async () => ({
+    attr: document.documentElement.dataset.accent ?? '',
+    stored: (await window.factooooo.settings.get()).ui?.accent ?? ''
+  }))()`)
+  checks.push({
+    name: 'accent colour changes and is remembered',
+    ok: accent?.attr === 'blue' && accent?.stored === 'blue',
+    detail: `accent ${accent?.attr}, stored ${accent?.stored}`
+  })
+
+  await js(`document.querySelector('[data-testid="ui-density-compact"]')?.click()`)
+  await wait(600)
+  const density = await js(`(async () => ({
+    attr: document.documentElement.dataset.density ?? '',
+    stored: (await window.factooooo.settings.get()).ui?.density ?? ''
+  }))()`)
+  checks.push({
+    name: 'row spacing changes and is remembered',
+    ok: density?.attr === 'compact' && density?.stored === 'compact',
+    detail: `density ${density?.attr}, stored ${density?.stored}`
+  })
+
+  // leave the app as it ships
+  await js(`document.querySelector('[data-testid="ui-theme-light"]')?.click()`)
+  await wait(300)
+  await js(`document.querySelector('[data-testid="ui-accent-teal"]')?.click()`)
+  await wait(300)
+  await js(`document.querySelector('[data-testid="ui-density-comfortable"]')?.click()`)
+  await wait(500)
+  const restored = await js(`document.documentElement.dataset.theme === 'light'`)
+  checks.push({
+    name: 'appearance returns to the shipped default',
+    ok: restored === true,
+    detail: restored ? 'back to light' : 'still dark'
+  })
+
   // 16. Roles: a technician gets a narrower app than a supervisor
   const people = await js(`window.factooooo.tasks.technicians()`)
   const supervisor = (people as { id: number; name: string; role: string }[]).find((p) => p.role === 'supervisor')!

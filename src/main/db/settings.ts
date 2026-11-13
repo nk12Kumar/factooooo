@@ -1,5 +1,5 @@
 import type { Db } from './driver'
-import type { AppSettings } from '../../shared/types'
+import type { AppSettings, UiPrefs } from '../../shared/types'
 
 /**
  * Installation-level settings.
@@ -62,11 +62,42 @@ export function setCurrentUser(db: Db, id: number): AppSettings {
   return getSettings(db)
 }
 
+const THEMES = ['light', 'dark', 'system'] as const
+const ACCENTS = ['teal', 'blue', 'violet', 'amber'] as const
+const DENSITIES = ['comfortable', 'compact'] as const
+
+/**
+ * Appearance lives beside the other settings rather than in a browser store, so it travels with the
+ * database: a new computer with a restored backup looks the way the old one did.
+ */
+export function getUiPrefs(db: Db): UiPrefs {
+  const theme = getSetting(db, 'ui_theme')
+  const accent = getSetting(db, 'ui_accent')
+  const density = getSetting(db, 'ui_density')
+  return {
+    theme: THEMES.includes(theme as UiPrefs['theme']) ? (theme as UiPrefs['theme']) : 'light',
+    accent: ACCENTS.includes(accent as UiPrefs['accent']) ? (accent as UiPrefs['accent']) : 'teal',
+    density: DENSITIES.includes(density as UiPrefs['density']) ? (density as UiPrefs['density']) : 'comfortable'
+  }
+}
+
+export function setUiPrefs(db: Db, prefs: unknown): AppSettings {
+  const raw = (prefs ?? {}) as Record<string, unknown>
+  const theme = String(raw.theme ?? '')
+  const accent = String(raw.accent ?? '')
+  const density = String(raw.density ?? '')
+  if (THEMES.includes(theme as UiPrefs['theme'])) setSetting(db, 'ui_theme', theme)
+  if (ACCENTS.includes(accent as UiPrefs['accent'])) setSetting(db, 'ui_accent', accent)
+  if (DENSITIES.includes(density as UiPrefs['density'])) setSetting(db, 'ui_density', density)
+  return getSettings(db)
+}
+
 export function getSettings(db: Db): AppSettings {
   const name = getSetting(db, 'technician')?.trim()
   return {
     technician: name && name.length > 0 ? name : DEFAULT_TECHNICIAN,
-    user: getCurrentUser(db)
+    user: getCurrentUser(db),
+    ui: getUiPrefs(db)
   }
 }
 

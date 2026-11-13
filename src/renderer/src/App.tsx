@@ -3,7 +3,6 @@ import Sidebar, { type View } from '@/components/Sidebar'
 import TitleBar from '@/components/TitleBar'
 import StatusStrip from '@/components/StatusStrip'
 import ErrorBoundary from '@/components/ErrorBoundary'
-import Maintenance from '@/pages/Maintenance'
 import Dashboard from '@/pages/Dashboard'
 import Tasks from '@/pages/Tasks'
 import Machines from '@/pages/Machines'
@@ -13,6 +12,7 @@ import Settings from '@/pages/Settings'
 import { useSystemInfo } from '@/hooks/useSystemInfo'
 import type { CurrentUser, SearchHit } from '@shared/types'
 import { useUi } from '@/store/ui'
+import { applyAppearance } from '@/lib/appearance'
 
 // The assistant panel is only needed once the user opens it (Ctrl+K), so it is not part of the
 // initial bundle — the workspace should paint before anything else competes for the main thread.
@@ -25,7 +25,11 @@ export default function App() {
   const [pick, setPick] = useState<{ kind: 'machine' | 'task'; id: number; at: number } | null>(null)
 
   useEffect(() => {
-    void window.factooooo.settings.get().then((s) => setUser(s.user ?? null))
+    void window.factooooo.settings.get().then((s) => {
+      setUser(s.user ?? null)
+      // The database remembers how this plant likes the app to look; the cache is only for the first paint.
+      if (s.ui) applyAppearance(s.ui)
+    })
   }, [])
   const openPalette = useUi((s) => s.openPalette)
   const paletteOpen = useUi((s) => s.paletteOpen)
@@ -61,7 +65,6 @@ export default function App() {
             {view === 'calendar' && <Calendar />}
             {view === 'reports' && <Reports />}
             {view === 'settings' && <Settings />}
-            {view === 'legacy' && <Maintenance />}
           </main>
         </div>
         <StatusStrip info={info} />

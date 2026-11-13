@@ -3,18 +3,13 @@ import { join } from 'node:path'
 import { existsSync, mkdirSync, rmSync, writeFileSync, statSync } from 'node:fs'
 import { probeSqlite, type SqliteProbe } from './db/probe'
 import { closeDb, getDb } from './db/database'
-import { getSummary, getSchedule, getAssets, getHistory, completePlan, getToday, deferPlan, skipPlan, recordMeterReading, annotateCompletion } from './db/maintenance'
 import { resetDemoData } from './db/seed'
-import { answerGuideQuery, GUIDE_SUGGESTIONS } from './db/guides'
-import { askDatabase, looksLikeDataQuestion, lookupEntities } from './db/ask'
 import { intArg, optionalNumberArg, optionalStringArg, queryArg, reasonArg, stringArg } from './ipc/validate'
 import { initLog, logEvent } from './lib/log'
 import { runSelfTest } from './selftest'
 import { runDogfood } from './dogfood'
-import { currentTechnician, getSettings, setCurrentUser, setTechnician } from './db/settings'
+import { currentTechnician, getSettings, setCurrentUser, setTechnician, setUiPrefs } from './db/settings'
 import { looksLikeOurDatabase, restoreBackup, saveBackup, suggestedBackupName } from './lib/backup'
-import { buildTodaySheet } from './reports/today-sheet'
-import { buildLabelSheet } from './reports/labels'
 import { monthlyReport } from './db/report'
 import { deleteCategory, deleteMachine, deletePerson, saveCategory, saveMachine, savePerson } from './db/masterdata'
 import { buildReportHtml, buildWorkbook } from './reports/report-export'
@@ -141,98 +136,6 @@ function systemInfo() {
 function registerIpc() {
   const db = () => getDb(dataDir())
 
-  ipcMain.handle('maintenance:summary', () => getSummary(db()))
-  ipcMain.handle('maintenance:schedule', () => getSchedule(db()))
-  ipcMain.handle('maintenance:assets', () => getAssets(db()))
-  ipcMain.handle('maintenance:history', (_e, limit?: number) =>
-    getHistory(db(), limit === undefined ? 40 : intArg(limit, 'limit', { min: 1, max: 500 }))
-  )
-  // One completion per job per burst of clicks. The renderer disables the button, but three clicks
-  // dispatched in the same tick all see the pre-disable state — which wrote three history rows and
-  // rolled the schedule forward three intervals for one job. A boundary guard is the only reliable fix.
-  const recentlyCompleted = new Map<number, number>()
-
-  ipcMain.handle('maintenance:complete', (_e, planId: number, extras?: unknown) => {
-    const id = intArg(planId, 'planId', { min: 1 })
-    const last = recentlyCompleted.get(id) ?? 0
-    if (Date.now() - last < 2000) {
-      return {
-        ok: false,
-        planId: id,
-        completedAt: '',
-        nextDue: '',
-        onTime: false,
-        error: 'Already recorded — this job was just completed'
-      }
-    }
-
-    const raw = (extras ?? {}) as {
-      note?: unknown
-      photoPath?: unknown
-      parts?: unknown
-    }
-    const note = raw.note === undefined || raw.note === null ? null : stringArg(raw.note, 'note', 500)
-    let photoPath: string | null = null
-    if (raw.photoPath) {
-      const candidate = stringArg(raw.photoPath, 'photoPath', 500)
-      // Only a photo we stored ourselves may be attached; anything else could be any file on disk.
-      if (!isOwnPhoto(dataDir(), candidate)) {
-        return { ok: false, planId: id, completedAt: '', nextDue: '', onTime: false, error: 'That photo is not one the app stored.' }
-      }
-      photoPath = candidate
-    }
-
-    const parts = Array.isArray(raw.parts)
-      ? (raw.parts as { partId: unknown; qty: unknown }[]).map((use) => ({
-          partId: intArg(use.partId, 'partId', { min: 1 }),
-          qty: Number(use.qty)
-        }))
-      : []
-
-    const result = completePlan(db(), id, currentTechnician(db()), { note, photoPath, parts })
-    if (result.ok) recentlyCompleted.set(id, Date.now())
-    return result
-  })
-  ipcMain.handle('maintenance:today', (_e, horizonDays?: number) =>
-    getToday(db(), horizonDays === undefined ? 7 : intArg(horizonDays, 'horizonDays', { min: 1, max: 90 }))
-  )
-  ipcMain.handle('maintenance:defer', (_e, planId: number, days: number, reason: string) =>
-    deferPlan(db(), intArg(planId, 'planId', { min: 1 }), intArg(days, 'days', { min: 1, max: 365 }), reasonArg(reason), currentTechnician(db()))
-  )
-  ipcMain.handle('maintenance:skip', (_e, planId: number, reason: string) =>
-    skipPlan(db(), intArg(planId, 'planId', { min: 1 }), reasonArg(reason), currentTechnician(db()))
-  )
-  ipcMain.handle('maintenance:meter', (_e, assetId: number, hours: number | null, cycles: number | null) =>
-    recordMeterReading(
-      db(),
-      intArg(assetId, 'assetId', { min: 1 }),
-      optionalNumberArg(hours, 'hours', 1_000_000),
-      optionalNumberArg(cycles, 'cycles', 1_000_000_000),
-      currentTechnician(db())
-    )
-  )
-  ipcMain.handle('maintenance:reset-demo', () => {
-    resetDemoData(db())
-    return { ok: true }
-  })
-
-  ipcMain.handle('assistant:search', (_e, query: string, assetTag?: string) => {
-    const q = queryArg(query)
-    const scope = optionalStringArg(assetTag, 'assetTag', 20)
-    const guide = answerGuideQuery(db(), q, scope)
-    // A records question that the data engine can answer should not also dump loosely-matched
-    // guide sections underneath the numbers — that reads as noise, not help.
-    if (looksLikeDataQuestion(q) && askDatabase(db(), q, scope).kind === 'data') {
-      return { ...guide, matches: [] }
-    }
-    return guide
-  })
-  ipcMain.handle('assistant:ask', (_e, query: string, assetTag?: string) =>
-    askDatabase(db(), queryArg(query), optionalStringArg(assetTag, 'assetTag', 20))
-  )
-  ipcMain.handle('assistant:suggestions', () => GUIDE_SUGGESTIONS)
-  ipcMain.handle('assistant:lookup', (_e, query: string) => lookupEntities(db(), stringArg(query, 'query', 120)))
-
   ipcMain.handle('system:info', () => systemInfo())
   ipcMain.handle('system:first-paint', () => {
     bootTimings['renderer-first-paint'] = sinceBoot()
@@ -256,6 +159,8 @@ function registerIpc() {
   /* ------------------------------------------------------- settings, backup, printing */
 
   ipcMain.handle('settings:get', () => getSettings(db()))
+  ipcMain.handle('settings:set-ui', (_e, prefs: unknown) => setUiPrefs(db(), prefs))
+
   ipcMain.handle('settings:set-user', (_e, id: number) => setCurrentUser(db(), intArg(id, 'id', { min: 1 })))
   ipcMain.handle('settings:set-technician', (_e, name: string) =>
     setTechnician(db(), stringArg(name, 'technician', 60))
@@ -322,33 +227,6 @@ function registerIpc() {
     setTimeout(() => app.exit(0), 300)
     return { ok: true, path: result.previousCopy }
   })
-
-  ipcMain.handle('maintenance:annotate', (_e, historyId: number, detail?: unknown) => {
-    const raw = (detail ?? {}) as { note?: unknown; photoPath?: unknown; parts?: unknown }
-    const note = raw.note === undefined || raw.note === null ? null : stringArg(raw.note, 'note', 500)
-    let photoPath: string | null = null
-    if (raw.photoPath) {
-      const candidate = stringArg(raw.photoPath, 'photoPath', 500)
-      if (!isOwnPhoto(dataDir(), candidate)) {
-        return { ok: false, error: 'That photo is not one the app stored.', warnings: [] }
-      }
-      photoPath = candidate
-    }
-    const parts = Array.isArray(raw.parts)
-      ? (raw.parts as { partId: unknown; qty: unknown }[]).map((use) => ({
-          partId: intArg(use.partId, 'partId', { min: 1 }),
-          qty: Number(use.qty)
-        }))
-      : []
-    return annotateCompletion(
-      db(),
-      intArg(historyId, 'historyId', { min: 1 }),
-      { note, photoPath, parts },
-      currentTechnician(db())
-    )
-  })
-
-  /* ------------------------------------------------------- work orders */
 
   ipcMain.handle('tasks:dashboard', () => dashboard(db()))
   ipcMain.handle('tasks:list', (_e, filter?: unknown) => {
@@ -535,10 +413,6 @@ function registerIpc() {
   })
 
   ipcMain.handle('parts:list', () => listParts(db()))
-  ipcMain.handle('maintenance:plan-parts', (_e, planId: number) =>
-    partsForPlan(db(), intArg(planId, 'planId', { min: 1 }))
-  )
-
   ipcMain.handle('photos:pick', async () => {
     const choice = await dialog.showOpenDialog(mainWindow!, {
       title: 'Attach a photo',
@@ -558,61 +432,6 @@ function registerIpc() {
     return error ? { ok: false, error } : { ok: true }
   })
 
-  ipcMain.handle('report:labels', async () => {
-    const html = buildLabelSheet(getAssets(db()))
-    const choice = await dialog.showSaveDialog(mainWindow!, {
-      title: 'Save machine labels',
-      defaultPath: join(app.getPath('documents'), 'machine-labels.pdf'),
-      filters: [{ name: 'PDF', extensions: ['pdf'] }]
-    })
-    if (choice.canceled || !choice.filePath) return { ok: false, cancelled: true }
-
-    const printer = new BrowserWindow({ show: false, width: 900, height: 1200 })
-    try {
-      await printer.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
-      const pdf = await printer.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
-      writeFileSync(choice.filePath, pdf)
-      await shell.openPath(choice.filePath)
-      return { ok: true, path: choice.filePath, bytes: pdf.length }
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
-    } finally {
-      printer.destroy()
-    }
-  })
-
-  ipcMain.handle('report:today-sheet', async () => {
-    const summary = getSummary(db())
-    const rows = getToday(db(), 7)
-    const html = buildTodaySheet({
-      rows,
-      summary,
-      technician: currentTechnician(db()),
-      horizon: 7
-    })
-
-    const choice = await dialog.showSaveDialog(mainWindow!, {
-      title: "Save the shift sheet",
-      defaultPath: join(app.getPath('documents'), `shift-sheet-${summary.today}.pdf`),
-      filters: [{ name: 'PDF', extensions: ['pdf'] }]
-    })
-    if (choice.canceled || !choice.filePath) return { ok: false, cancelled: true }
-
-    const printer = new BrowserWindow({ show: false, width: 900, height: 1200 })
-    try {
-      await printer.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
-      const pdf = await printer.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
-      writeFileSync(choice.filePath, pdf)
-      logEvent('info', 'shift sheet written', { path: choice.filePath, bytes: pdf.length })
-      await shell.openPath(choice.filePath)
-      return { ok: true, path: choice.filePath, bytes: pdf.length }
-    } catch (err) {
-      logEvent('error', 'shift sheet failed', { error: err instanceof Error ? err.message : String(err) })
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
-    } finally {
-      printer.destroy()
-    }
-  })
   ipcMain.handle('window:minimize', () => mainWindow?.minimize())
   ipcMain.handle('window:toggle-maximize', () => {
     if (!mainWindow) return false
