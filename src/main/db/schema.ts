@@ -12,7 +12,7 @@ import type { Db } from './driver'
  * Assets therefore carry runtime hours and a cycle count, which meter-triggered plans measure
  * against. Both are columns on the row, so a usage-based due state is never guessed by the UI.
  */
-export const SCHEMA_VERSION = 6
+export const SCHEMA_VERSION = 7
 
 /**
  * Migration strategy.
@@ -166,6 +166,64 @@ export function migrate(db: Db): void {
 
     CREATE INDEX IF NOT EXISTS idx_plan_parts ON plan_parts(plan_id);
     CREATE INDEX IF NOT EXISTS idx_usage_part  ON part_usage(part_id, at);
+
+    -- ---------------------------------------------------------------------------------------------
+    -- Work-order model: a maintenance task with planned and actual dates, an owner and a progress
+    -- figure. Deliberately separate from the recurring pm_plans above, because a job that can be
+    -- 40 % done and delayed for a stated reason is a different thing from a due date that rolls
+    -- forward. Both live here while the older workspace is retired.
+    -- ---------------------------------------------------------------------------------------------
+    CREATE TABLE IF NOT EXISTS machines (
+      id          INTEGER PRIMARY KEY,
+      code        TEXT NOT NULL UNIQUE,
+      name        TEXT NOT NULL,
+      line        TEXT NOT NULL,
+      location    TEXT,
+      criticality TEXT NOT NULL DEFAULT 'medium',
+      source      TEXT NOT NULL DEFAULT 'sim'
+    );
+
+    CREATE TABLE IF NOT EXISTS technicians (
+      id     INTEGER PRIMARY KEY,
+      name   TEXT NOT NULL UNIQUE,
+      role   TEXT NOT NULL DEFAULT 'technician' CHECK (role IN ('supervisor','technician')),
+      active INTEGER NOT NULL DEFAULT 1,
+      source TEXT NOT NULL DEFAULT 'sim'
+    );
+
+    CREATE TABLE IF NOT EXISTS categories (
+      id     INTEGER PRIMARY KEY,
+      name   TEXT NOT NULL UNIQUE,
+      colour TEXT NOT NULL DEFAULT '#64748b',
+      source TEXT NOT NULL DEFAULT 'sim'
+    );
+
+    CREATE TABLE IF NOT EXISTS tasks (
+      id             INTEGER PRIMARY KEY,
+      machine_id     INTEGER NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
+      category_id    INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+      technician_id  INTEGER REFERENCES technicians(id) ON DELETE SET NULL,
+      title          TEXT NOT NULL,
+      description    TEXT,
+      planned_start  TEXT NOT NULL,
+      planned_end    TEXT NOT NULL,
+      actual_start   TEXT,
+      actual_end     TEXT,
+      priority       TEXT NOT NULL DEFAULT 'medium' CHECK (priority IN ('low','medium','high')),
+      status         TEXT NOT NULL DEFAULT 'not_started'
+                     CHECK (status IN ('not_started','in_progress','completed','delayed')),
+      progress       INTEGER NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100),
+      remarks        TEXT,
+      delay_reason   TEXT,
+      created_at     TEXT NOT NULL,
+      updated_at     TEXT NOT NULL,
+      source         TEXT NOT NULL DEFAULT 'sim'
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_tasks_machine  ON tasks(machine_id);
+    CREATE INDEX IF NOT EXISTS idx_tasks_tech     ON tasks(technician_id);
+    CREATE INDEX IF NOT EXISTS idx_tasks_planned  ON tasks(planned_end);
+    CREATE INDEX IF NOT EXISTS idx_tasks_status   ON tasks(status);
   `)
 
   // v1 → v2: usage-based triggers. Guarded by user_version so it runs once per database.

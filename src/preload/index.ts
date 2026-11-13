@@ -23,6 +23,17 @@ const api: FactoooooApi = {
   parts: {
     list: () => ipcRenderer.invoke('parts:list')
   },
+  tasks: {
+    dashboard: () => ipcRenderer.invoke('tasks:dashboard'),
+    list: (filter?: unknown) => ipcRenderer.invoke('tasks:list', filter),
+    get: (id: number) => ipcRenderer.invoke('tasks:get', id),
+    save: (input: unknown) => ipcRenderer.invoke('tasks:save', input),
+    remove: (id: number) => ipcRenderer.invoke('tasks:remove', id),
+    machines: () => ipcRenderer.invoke('tasks:machines'),
+    technicians: () => ipcRenderer.invoke('tasks:technicians'),
+    categories: () => ipcRenderer.invoke('tasks:categories'),
+    byMachine: () => ipcRenderer.invoke('tasks:by-machine')
+  },
   photos: {
     pick: () => ipcRenderer.invoke('photos:pick'),
     open: (path: string) => ipcRenderer.invoke('photos:open', path)
