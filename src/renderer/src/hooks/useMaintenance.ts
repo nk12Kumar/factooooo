@@ -2,6 +2,20 @@ import { useCallback, useEffect, useState } from 'react'
 import type { AssetRow, HistoryRow, MaintenanceSummary, ScheduleRow } from '@shared/types'
 
 /**
+ * Turn a rejected IPC call into a sentence a technician can act on. The main process validates
+ * strictly and throws; letting that rejection escape is how "Defer" appears to do nothing at all.
+ */
+function readableError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err)
+  const msg = raw.replace(/^Error invoking remote method '[^']+':\s*/, '')
+  if (/days must be/.test(msg)) return 'Enter a number of days between 1 and 365.'
+  if (/reason/i.test(msg)) return 'A reason is required — say why the job moved.'
+  if (/cannot go backwards/i.test(msg)) return msg
+  if (/hours must|cycles must/i.test(msg)) return 'Readings must be whole numbers and cannot be negative.'
+  return msg
+}
+
+/**
  * Data access for the maintenance workspace.
  *
  * Kept out of the page component so the layout and the data lifecycle can be reasoned about — and
@@ -84,30 +98,48 @@ export function useMaintenance() {
   /** Defer/skip/meter all change the schedule, so everything is refetched rather than patched. */
   const defer = useCallback(
     async (planId: number, days: number, reason: string) => {
-      const res = await window.factooooo.maintenance.defer(planId, days, reason)
-      if (!res.ok) setError(res.error ?? 'Could not defer this job')
-      await load()
-      return res.ok
+      try {
+        const res = await window.factooooo.maintenance.defer(planId, days, reason)
+        await load()
+        if (!res.ok) setError(res.error ?? 'Could not defer this job')
+        return res.ok
+      } catch (err) {
+        await load()
+        setError(readableError(err))
+        return false
+      }
     },
     [load]
   )
 
   const skip = useCallback(
     async (planId: number, reason: string) => {
-      const res = await window.factooooo.maintenance.skip(planId, reason)
-      if (!res.ok) setError(res.error ?? 'Could not record the skip')
-      await load()
-      return res.ok
+      try {
+        const res = await window.factooooo.maintenance.skip(planId, reason)
+        await load()
+        if (!res.ok) setError(res.error ?? 'Could not record the skip')
+        return res.ok
+      } catch (err) {
+        await load()
+        setError(readableError(err))
+        return false
+      }
     },
     [load]
   )
 
   const recordMeter = useCallback(
     async (assetId: number, hours: number | null, cycles: number | null) => {
-      const res = await window.factooooo.maintenance.meter(assetId, hours, cycles)
-      if (!res.ok) setError(res.error ?? 'Could not save the reading')
-      await load()
-      return res.ok
+      try {
+        const res = await window.factooooo.maintenance.meter(assetId, hours, cycles)
+        await load()
+        if (!res.ok) setError(res.error ?? 'Could not save the reading')
+        return res.ok
+      } catch (err) {
+        await load()
+        setError(readableError(err))
+        return false
+      }
     },
     [load]
   )

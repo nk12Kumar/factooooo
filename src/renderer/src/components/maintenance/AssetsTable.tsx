@@ -46,15 +46,17 @@ export default function AssetsTable({
   }
 
   const save = async (a: AssetRow) => {
+    const hoursValue = hours.trim()
+    const cyclesValue = cycles.trim()
+    if (hoursValue === '' && cyclesValue === '') {
+      setError('Enter at least one reading — hours or cycles.')
+      return
+    }
     setSaving(true)
-    const ok = await onRecordMeter(
-      a.id,
-      hours.trim() === '' ? null : Number(hours),
-      cycles.trim() === '' ? null : Number(cycles)
-    )
+    const ok = await onRecordMeter(a.id, hoursValue === '' ? null : Number(hoursValue), cyclesValue === '' ? null : Number(cyclesValue))
     setSaving(false)
     if (ok) setEditing(null)
-    else setError('Reading rejected — a meter cannot go backwards. Check the values.')
+    else setError('Reading not saved — a meter cannot go backwards. Check the values.')
   }
 
   return (

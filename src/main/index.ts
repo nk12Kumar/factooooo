@@ -10,6 +10,7 @@ import { askDatabase, looksLikeDataQuestion, lookupEntities } from './db/ask'
 import { intArg, optionalNumberArg, optionalStringArg, queryArg, reasonArg, stringArg } from './ipc/validate'
 import { initLog, logEvent } from './lib/log'
 import { runSelfTest } from './selftest'
+import { runDogfood } from './dogfood'
 
 const isDev = !app.isPackaged
 
@@ -22,7 +23,9 @@ const shotArg = process.argv.find((a) => a.startsWith('--screenshot='))
 const shotPath = shotArg ? shotArg.split('=')[1] : null
 const selfTestArg = process.argv.find((a) => a.startsWith('--selftest='))
 const selfTestDir = selfTestArg ? selfTestArg.split('=')[1] : null
-const testMode = Boolean(shotPath || selfTestDir)
+const dogfoodArg = process.argv.find((a) => a.startsWith('--dogfood='))
+const dogfoodDir = dogfoodArg ? dogfoodArg.split('=')[1] : null
+const testMode = Boolean(shotPath || selfTestDir || dogfoodDir)
 const timingMode = process.argv.includes('--timing')
 
 // Startup is measured rather than guessed: every phase records its offset from process start, and a
@@ -120,9 +123,28 @@ function registerIpc() {
   ipcMain.handle('maintenance:history', (_e, limit?: number) =>
     getHistory(db(), limit === undefined ? 40 : intArg(limit, 'limit', { min: 1, max: 500 }))
   )
-  ipcMain.handle('maintenance:complete', (_e, planId: number) =>
-    completePlan(db(), intArg(planId, 'planId', { min: 1 }), 'Operator')
-  )
+  // One completion per job per burst of clicks. The renderer disables the button, but three clicks
+  // dispatched in the same tick all see the pre-disable state — which wrote three history rows and
+  // rolled the schedule forward three intervals for one job. A boundary guard is the only reliable fix.
+  const recentlyCompleted = new Map<number, number>()
+
+  ipcMain.handle('maintenance:complete', (_e, planId: number) => {
+    const id = intArg(planId, 'planId', { min: 1 })
+    const last = recentlyCompleted.get(id) ?? 0
+    if (Date.now() - last < 2000) {
+      return {
+        ok: false,
+        planId: id,
+        completedAt: '',
+        nextDue: '',
+        onTime: false,
+        error: 'Already recorded — this job was just completed'
+      }
+    }
+    const result = completePlan(db(), id, 'Operator')
+    if (result.ok) recentlyCompleted.set(id, Date.now())
+    return result
+  })
   ipcMain.handle('maintenance:today', (_e, horizonDays?: number) =>
     getToday(db(), horizonDays === undefined ? 7 : intArg(horizonDays, 'horizonDays', { min: 1, max: 90 }))
   )
@@ -223,6 +245,21 @@ function createWindow() {
     mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
   } else {
     mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+
+  if (dogfoodDir) {
+    mainWindow.webContents.once('did-finish-load', () => {
+      setTimeout(async () => {
+        try {
+          const findings = await runDogfood(mainWindow!, dogfoodDir)
+          console.log(`[dogfood] complete: ${findings.length} findings`)
+        } catch (err) {
+          console.error('[dogfood] crashed', err)
+        }
+        app.exit(0)
+        setTimeout(() => process.exit(0), 800)
+      }, 1800)
+    })
   }
 
   if (selfTestDir) {
