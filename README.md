@@ -57,7 +57,7 @@ mistakes the demonstration for a real record. Settings is where you replace it w
 - **Portable** — one `.exe`, nothing to install, runs from a USB stick if you like.
 - **Setup** — a one-click installer with a Start-menu entry.
 
-Both are on the download page: **https://wolfxwxjr.github.io/factooooo-preview/**
+Both are on the download page: **https://nk12kumar.github.io/factooooo-preview/**
 
 Windows warns that the publisher is unknown, because the application is not code-signed. Click
 *More info → Run anyway* — that is expected, not a fault. See [the install guide](docs/guide/01-install.md).

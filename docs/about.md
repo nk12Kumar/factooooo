@@ -42,12 +42,12 @@ That narrowing is the most useful thing that happened to the product.
 
 ## Who makes it
 
-Factooooo is developed and maintained by **[Neeraj Kumar N](https://github.com/wolfxwxjr)**, as an
+Factooooo is developed and maintained by **[Neeraj Kumar N](https://github.com/nk12Kumar)**, as an
 independent project.
 
 - Source code: private repository, shared with collaborators and with anyone who needs to read it for their
   own assurance.
-- Downloads: [wolfxwxjr.github.io/factooooo-preview](https://wolfxwxjr.github.io/factooooo-preview/)
+- Downloads: [nk12kumar.github.io/factooooo-preview](https://nk12kumar.github.io/factooooo-preview/)
 - Questions, bugs and feature requests: open an issue on the download repository, or use the contact
   address supplied with your copy.
 
