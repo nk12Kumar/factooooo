@@ -7,7 +7,8 @@ import { getSummary, getSchedule, getAssets, getHistory, completePlan } from './
 import { resetDemoData } from './db/seed'
 import { answerGuideQuery, GUIDE_SUGGESTIONS } from './db/guides'
 import { askDatabase, looksLikeDataQuestion } from './db/ask'
-import { intArg, optionalStringArg, queryArg } from './ipc/validate'
+import { intArg, optionalStringArg, queryArg, stringArg } from './ipc/validate'
+import { initLog, logEvent } from './lib/log'
 import { runSelfTest } from './selftest'
 
 const isDev = !app.isPackaged
@@ -116,6 +117,10 @@ function registerIpc() {
   ipcMain.handle('assistant:suggestions', () => GUIDE_SUGGESTIONS)
 
   ipcMain.handle('system:info', () => systemInfo())
+  ipcMain.handle('system:report-error', (_e, message: string) => {
+    logEvent('error', 'renderer error reported', { detail: stringArg(message, 'message', 4000) })
+    return { ok: true }
+  })
   ipcMain.handle('system:reprobe', async () => {
     sqliteProbe = probeSqlite(dataDir())
     return systemInfo()
@@ -209,7 +214,17 @@ if (!gotLock) {
   })
 
   app.whenReady().then(() => {
-    sqliteProbe = probeSqlite(dataDir())
+    const dir = dataDir()
+    const logFile = initLog(dir)
+    logEvent('info', 'application starting', {
+      version: app.getVersion(),
+      packaged: app.isPackaged,
+      dataDir: dir,
+      logFile,
+      portable: Boolean(process.env['PORTABLE_EXECUTABLE_DIR'])
+    })
+    sqliteProbe = probeSqlite(dir)
+    if (!sqliteProbe.available) logEvent('error', 'sqlite probe failed', { error: sqliteProbe.error })
     registerIpc()
     createWindow()
 

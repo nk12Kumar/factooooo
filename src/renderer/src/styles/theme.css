@@ -79,6 +79,18 @@
   .no-drag {
     -webkit-app-region: no-drag;
   }
+
+  /* Keyboard users need to see where they are: Tailwind's reset removes the default ring. */
+  :focus-visible {
+    outline: 2px solid var(--color-teal);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  /* Larger hit targets: this runs on shop-floor displays, sometimes with gloves. */
+  button {
+    min-height: 26px;
+  }
 }
 
 @layer components {

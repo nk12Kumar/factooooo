@@ -134,14 +134,14 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   // 7. Tabs work and history reflects the new completion
   await js(`[...document.querySelectorAll('button')].find(b => b.textContent?.startsWith('History'))?.click()`)
   await wait(500)
-  const historyRows = await js(`document.querySelectorAll('main .grid.grid-cols-\\\\[110px_90px_1fr_130px_70px_90px\\\\]').length`)
-  checks.push({ name: 'history tab lists completions', ok: historyRows > 1, detail: `${historyRows} header+rows` })
+  const historyRows = await js(`document.querySelectorAll('[data-testid="history-row"]').length`)
+  checks.push({ name: 'history tab lists completions', ok: historyRows > 0, detail: `${historyRows} completed jobs` })
   await shot('02-maintenance-history')
 
   await js(`[...document.querySelectorAll('button')].find(b => b.textContent?.startsWith('Assets'))?.click()`)
   await wait(500)
-  const assetRows = await js(`document.querySelectorAll('main .grid.grid-cols-\\\\[90px_1fr_150px_90px_70px_120px_110px\\\\]').length`)
-  checks.push({ name: 'assets tab lists equipment', ok: assetRows >= 11, detail: `${assetRows} header+rows` })
+  const assetRows = await js(`document.querySelectorAll('[data-testid="asset-row"]').length`)
+  checks.push({ name: 'assets tab lists equipment', ok: assetRows >= 10, detail: `${assetRows} asset rows` })
   await shot('03-maintenance-assets')
 
   // 8. Sidebar collapse still behaves
