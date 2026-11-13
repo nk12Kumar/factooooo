@@ -639,5 +639,27 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   const maxState = await js(`window.factooooo.win.isMaximized()`)
   checks.push({ name: 'window IPC round-trip', ok: typeof maxState === 'boolean', detail: `isMaximized=${maxState}` })
 
+  // A written result, not just an exit code: a packaged portable exe detaches its console, so the only
+  // trustworthy account of what ran is the one it leaves on disk.
+  try {
+    const ran = checks.filter((c) => !c.skipped)
+    writeFileSync(
+      `${outDir}/selftest.json`,
+      JSON.stringify(
+        {
+          at: new Date().toISOString(),
+          passed: ran.filter((c) => c.ok).length,
+          failed: ran.filter((c) => !c.ok).length,
+          skipped: checks.filter((c) => c.skipped).length,
+          checks
+        },
+        null,
+        2
+      )
+    )
+  } catch (err) {
+    console.error('[selftest] could not write the result file', err)
+  }
+
   return checks
 }
