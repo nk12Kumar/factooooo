@@ -1,7 +1,7 @@
 import type { Db } from './driver'
 import type { AskAnswer } from '../../shared/types'
 import { getAssets, getSchedule } from './maintenance'
-import { addDays, todayIso } from './seed'
+import { addDays, isoOf, mondayOf, monthBounds, todayIso } from '../lib/dates'
 
 /**
  * "Ask the database" — natural-language questions answered from real rows.
@@ -23,15 +23,7 @@ interface Window {
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
 function iso(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`
-}
-
-function mondayOf(d: Date): Date {
-  const copy = new Date(d.getTime())
-  const day = (copy.getUTCDay() + 6) % 7 // Monday = 0
-  copy.setUTCDate(copy.getUTCDate() - day)
-  return copy
+  return isoOf(d)
 }
 
 function resolveWindow(q: string, fallbackDays: number): Window {
@@ -49,13 +41,12 @@ function resolveWindow(q: string, fallbackDays: number): Window {
     return { from: iso(mondayOf(today)), to: iso(today), label: 'this week' }
   }
   if (/\blast month\b/.test(q)) {
-    const from = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1))
-    const to = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 0))
-    return { from: iso(from), to: iso(to), label: 'last month' }
+    const bounds = monthBounds(today.getUTCFullYear(), today.getUTCMonth() - 1)
+    return { from: bounds.from, to: bounds.to, label: 'last month' }
   }
   if (/\bthis month\b/.test(q)) {
-    const from = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1))
-    return { from: iso(from), to: iso(today), label: 'this month' }
+    const bounds = monthBounds(today.getUTCFullYear(), today.getUTCMonth())
+    return { from: bounds.from, to: iso(today), label: 'this month' }
   }
   if (/\bthis year\b/.test(q)) {
     const from = new Date(Date.UTC(today.getUTCFullYear(), 0, 1))
