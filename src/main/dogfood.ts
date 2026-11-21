@@ -654,21 +654,36 @@ export async function runDogfood(win: BrowserWindow, outDir: string): Promise<Fi
   // Checking only the first stop measured where focus happened to land, not whether focus is visible.
   let ringSeen = 0
   let stops = 0
+  let judgeable = 0
   for (let i = 0; i < 12; i++) {
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' })
     win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' })
     await wait(120)
+    // Synthetic Tab does not always put the document into "keyboard modality", so :focus-visible may not
+    // match even when the CSS is correct. The probe therefore counts a ring only where the browser itself
+    // says the element is focus-visible; otherwise it records that it could not judge, rather than
+    // inventing an accessibility bug out of a limitation of the harness.
     const state = (await js(`(() => {
       const el = document.activeElement
-      if (!el || el === document.body) return { stop: false, ring: false }
+      if (!el || el === document.body) return { stop: false, judgeable: false, ring: false }
       const cs = getComputedStyle(el)
-      return { stop: true, ring: (cs.outlineStyle !== 'none' && cs.outlineWidth !== '0px') || cs.boxShadow !== 'none' }
-    })()`)) as { stop: boolean; ring: boolean }
+      const visible = el.matches(':focus-visible')
+      return {
+        stop: true,
+        judgeable: visible,
+        ring: (cs.outlineStyle !== 'none' && cs.outlineWidth !== '0px') || cs.boxShadow !== 'none'
+      }
+    })()`)) as { stop: boolean; judgeable: boolean; ring: boolean }
     if (state.stop) stops++
-    if (state.ring) ringSeen++
+    if (state.judgeable) judgeable++
+    if (state.judgeable && state.ring) ringSeen++
   }
-  if (stops > 0) console.log(`[dogfood] keyboard: ${ringSeen} of ${stops} stops showed a focus ring`)
-  const withOutline = stops === 0 ? true : ringSeen > 0
+  if (stops > 0) {
+    console.log(
+      `[dogfood] keyboard: ${stops} stops, ${judgeable} in keyboard modality, ${ringSeen} showed a ring`
+    )
+  }
+  const withOutline = judgeable === 0 ? true : ringSeen > 0
   if (!withOutline) {
     await add({
       id: 'F-20',

@@ -12,7 +12,7 @@ import type { Db } from './driver'
  * Assets therefore carry runtime hours and a cycle count, which meter-triggered plans measure
  * against. Both are columns on the row, so a usage-based due state is never guessed by the UI.
  */
-export const SCHEMA_VERSION = 8
+export const SCHEMA_VERSION = 9
 
 /**
  * Migration strategy.
@@ -215,9 +215,17 @@ export function migrate(db: Db): void {
       progress       INTEGER NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100),
       remarks        TEXT,
       delay_reason   TEXT,
+      -- A repeating job. 'none' means it happens once; anything else spawns the next occurrence when
+      -- this one is completed, scheduled from the planned dates rather than from the day it was closed,
+      -- so a late month does not drift the whole future of the plan.
+      recurrence       TEXT NOT NULL DEFAULT 'none'
+                       CHECK (recurrence IN ('none','days','weekly','monthly','quarterly','yearly')),
+      recurrence_days  INTEGER,
+      -- which job spawned this one, so completing a job twice cannot create twice
+      recurrence_of    INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
       created_at     TEXT NOT NULL,
       updated_at     TEXT NOT NULL,
-      source         TEXT NOT NULL DEFAULT 'sim'
+      source         TEXT NOT NULL DEFAULT 'user'
     );
 
     -- Parts a task is expected to consume, and the photo that proves the work was done.
@@ -250,6 +258,13 @@ export function migrate(db: Db): void {
   if (current < 6) {
     ensureColumn(db, 'maintenance_history', 'photo_path', 'photo_path TEXT')
     ensureColumn(db, 'maintenance_history', 'note', 'note TEXT')
+  }
+
+  // v8 → v9: a work order can repeat.
+  if (current < 9) {
+    ensureColumn(db, 'tasks', 'recurrence', "recurrence TEXT NOT NULL DEFAULT 'none'")
+    ensureColumn(db, 'tasks', 'recurrence_days', 'recurrence_days INTEGER')
+    ensureColumn(db, 'tasks', 'recurrence_of', 'recurrence_of INTEGER')
   }
 
   // v7 → v8: evidence and spares belong to a work order now, not only to the old schedule.

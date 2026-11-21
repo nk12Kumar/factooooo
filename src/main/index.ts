@@ -267,6 +267,9 @@ function registerIpc() {
       progress: Number(raw.progress ?? 0),
       remarks: optionalStringArg(raw.remarks, 'remarks', 1000),
       delayReason: optionalStringArg(raw.delayReason, 'delayReason', 500),
+      recurrence: (raw.recurrence ? String(raw.recurrence) : 'none') as never,
+      recurrenceDays:
+        raw.recurrenceDays === undefined || raw.recurrenceDays === null ? null : Number(raw.recurrenceDays),
       photoPath: (() => {
         if (!raw.photoPath) return null
         const candidate = stringArg(raw.photoPath, 'photoPath', 500)
