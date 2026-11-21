@@ -473,6 +473,79 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
     detail: workOrder?.ok ? `${Math.round(Number(workOrder.bytes) / 1024)} kB` : `failed: ${workOrder?.error}`
   })
 
+  // 15c2. A repeating job schedules the next one when it is completed
+  await js(`document.querySelector('[data-nav-tasks]')?.click()`)
+  await wait(900)
+  await js(`document.querySelector('[data-testid="task-new"]')?.click()`)
+  await wait(700)
+  const repeatOptions = (await js(`document.querySelector('[data-testid="task-field-recurrence"]')?.options?.length ?? 0`)) as number
+  await js(`(() => {
+    const set = (sel, value) => {
+      const el = document.querySelector(sel)
+      if (!el) return false
+      const proto = el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+      el.dispatchEvent(new Event('change', { bubbles: true }))
+      return true
+    }
+    const machine = [...document.querySelectorAll('[data-testid="task-field-machine"] option')].find(o => o.value)
+    if (machine) set('[data-testid="task-field-machine"]', machine.value)
+    set('[data-testid="task-field-title"]', 'Dogfood weekly guard check')
+    set('[data-testid="task-field-planned-start"]', '2026-11-02')
+    set('[data-testid="task-field-planned-end"]', '2026-11-04')
+    set('[data-testid="task-field-recurrence"]', 'weekly')
+    return true
+  })()`)
+  await wait(300)
+  await js(`document.querySelector('[data-testid="task-save"]')?.click()`)
+  await wait(1200)
+  const created = (await js(`(async () => {
+    const t = (await window.factooooo.tasks.list({})).find(x => x.title === 'Dogfood weekly guard check')
+    return {
+      id: t?.id ?? null,
+      recurrence: t?.recurrence ?? '',
+      chip: !!document.querySelector('[title*="Repeats weekly"]'),
+      error: document.querySelector('[data-testid="task-error"]')?.textContent?.trim() ?? '',
+      dialogOpen: !!document.querySelector('[data-testid="task-dialog"]')
+    }
+  })()`)) as { id: number | null; recurrence: string; chip: boolean; error: string; dialogOpen: boolean }
+  checks.push({
+    name: 'a job can be set to repeat',
+    ok: repeatOptions === 6 && created?.recurrence === 'weekly' && created?.chip === true,
+    detail: `${repeatOptions} choices, saved as "${created?.recurrence}", marker ${created?.chip}${created?.error ? `, refused: "${created.error}"` : created?.dialogOpen ? ', dialog still open' : ''}`
+  })
+
+  const follow = (await js(`(async () => {
+    const t = (await window.factooooo.tasks.list({})).find(x => x.title === 'Dogfood weekly guard check')
+    if (!t) return { ok: false }
+    const res = await window.factooooo.tasks.save({
+      id: t.id, machineId: t.machineId, categoryId: t.categoryId, technicianId: t.technicianId,
+      title: t.title, plannedStart: t.plannedStart, plannedEnd: t.plannedEnd,
+      actualStart: t.plannedStart, actualEnd: '2026-11-04',
+      priority: t.priority, status: 'completed', progress: 100, recurrence: 'weekly'
+    })
+    const all = await window.factooooo.tasks.list({})
+    const children = all.filter(x => x.recurrenceOf === t.id)
+    return { ok: res.ok, nextDue: res.nextDue ?? null, children: children.length, childStart: children[0]?.plannedStart ?? '' }
+  })()`)) as { ok: boolean; nextDue: string | null; children: number; childStart: string }
+  checks.push({
+    name: 'completing it schedules exactly one next job, from the planned dates',
+    ok: follow?.ok === true && follow?.children === 1 && follow?.childStart === '2026-11-09' && follow?.nextDue === '2026-11-09',
+    detail: `${follow?.children} next job(s), starting ${follow?.childStart} (said ${follow?.nextDue})`
+  })
+
+  await js(`(async () => {
+    const all = await window.factooooo.tasks.list({})
+    for (const t of all.filter(x => x.title === 'Dogfood weekly guard check')) {
+      for (const c of all.filter(x => x.recurrenceOf === t.id)) await window.factooooo.tasks.remove(c.id)
+      await window.factooooo.tasks.remove(t.id)
+    }
+    return true
+  })()`)
+  await wait(700)
+  await shot('15c-repeat')
+
   // 15d. The machine record
   await js(`document.querySelector('[data-nav-machines]')?.click()`)
   await wait(1400)

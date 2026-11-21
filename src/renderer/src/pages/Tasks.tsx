@@ -20,6 +20,8 @@ const toInput = (task: TaskRow): TaskInput => ({
   remarks: task.remarks,
   delayReason: task.delayReason,
   photoPath: task.photoPath,
+  recurrence: task.recurrence,
+  recurrenceDays: task.recurrenceDays,
   parts: task.parts.map((p) => ({ partId: p.partId, qty: p.qty }))
 })
 
@@ -67,6 +69,8 @@ const emptyTask = (): TaskInput => ({
   priority: 'medium',
   status: 'not_started',
   progress: 0,
+  recurrence: 'none' as const,
+  recurrenceDays: null,
   remarks: '',
   delayReason: ''
 })
@@ -91,7 +95,8 @@ function TaskDialog({
   categories,
   storeParts,
   onClose,
-  onSaved
+  onSaved,
+  onScheduled
 }: {
   initial: TaskInput
   machines: Machine[]
@@ -100,6 +105,7 @@ function TaskDialog({
   storeParts: PartRow[]
   onClose: () => void
   onSaved: () => void
+  onScheduled?: (iso: string) => void
 }) {
   const [form, setForm] = useState<TaskInput>(initial)
   const partQty = (partId: number) => form.parts?.find((p) => p.partId === partId)?.qty ?? 0
@@ -136,6 +142,7 @@ function TaskDialog({
       })
       if (res.ok) {
         onSaved()
+        if (res.nextDue) onScheduled?.(res.nextDue)
         onClose()
       } else {
         setError(res.error ?? 'Could not save the task')
@@ -257,6 +264,36 @@ function TaskDialog({
               onChange={(e) => set('plannedEnd', e.target.value)}
               className={inputClass}
             />
+          </Field>
+
+          <Field label="Repeats" hint="The next job is created when this one is completed">
+            <div className="flex gap-1.5">
+              <select
+                data-testid="task-field-recurrence"
+                value={form.recurrence ?? 'none'}
+                onChange={(e) => set('recurrence', e.target.value as never)}
+                className={`${inputClass} flex-1`}
+              >
+                <option value="none">Does not repeat</option>
+                <option value="days">Every … days</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="yearly">Yearly</option>
+              </select>
+              {form.recurrence === 'days' && (
+                <input
+                  type="number"
+                  min={1}
+                  max={3650}
+                  data-testid="task-field-recurrence-days"
+                  value={form.recurrenceDays ?? 30}
+                  onChange={(e) => set('recurrenceDays', Number(e.target.value) || 0)}
+                  className={`${inputClass} w-[80px]`}
+                  placeholder="30"
+                />
+              )}
+            </div>
           </Field>
 
           <Field label="Actual start" hint="Leave empty until work begins">
@@ -691,6 +728,18 @@ export default function Tasks({
                           <Camera size={10} />
                         </button>
                       )}
+                      {task.recurrence !== 'none' && (
+                        <span
+                          className="num rounded bg-sky-50 px-1 text-[9.5px] text-sky-700"
+                          title={
+                            task.recurrence === 'days'
+                              ? `Repeats every ${task.recurrenceDays} days`
+                              : `Repeats ${task.recurrence}`
+                          }
+                        >
+                          ↻ {task.recurrence === 'days' ? `${task.recurrenceDays}d` : task.recurrence.slice(0, 2)}
+                        </span>
+                      )}
                       {task.parts.length > 0 && (
                         <span className="num rounded bg-slate-100 px-1 text-[9.5px] text-slate-600">
                           {task.parts.length} part{task.parts.length === 1 ? '' : 's'}
@@ -790,6 +839,7 @@ export default function Tasks({
           technicians={technicians}
           categories={categories}
           storeParts={storeParts}
+          onScheduled={(iso) => setMessage(`Next one scheduled for ${fmtDate(iso)}.`)}
           onClose={() => setEditing(null)}
           onSaved={() => void load()}
         />

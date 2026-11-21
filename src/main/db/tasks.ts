@@ -8,7 +8,7 @@ import type {
   TaskRow,
   Technician
 } from '../../shared/types'
-import { todayIso } from '../lib/dates'
+import { todayIso, nextOccurrence } from '../lib/dates'
 import { consumeParts } from './parts'
 
 /**
@@ -57,6 +57,9 @@ interface TaskDbRow {
   delay_reason: string | null
   updated_at: string
   photo_path: string | null
+  recurrence: 'none' | 'days' | 'weekly' | 'monthly' | 'quarterly' | 'yearly'
+  recurrence_days: number | null
+  recurrence_of: number | null
 }
 
 /** Overdue means the planned finish has passed and the job is not completed. */
@@ -89,6 +92,9 @@ function toTask(r: TaskDbRow, today = todayIso()): TaskRow {
     delayReason: r.delay_reason,
     updatedAt: r.updated_at,
     photoPath: r.photo_path,
+    recurrence: r.recurrence ?? 'none',
+    recurrenceDays: r.recurrence_days,
+    recurrenceOf: r.recurrence_of,
     parts: []
   }
   return { ...row, overdue: isOverdue(row, today) }
@@ -99,7 +105,8 @@ const SELECT_BASE = `
          t.category_id, c.name AS category_name, c.colour AS category_colour,
          t.technician_id, tech.name AS technician_name,
          t.title, t.description, t.planned_start, t.planned_end, t.actual_start, t.actual_end,
-         t.priority, t.status, t.progress, t.remarks, t.delay_reason, t.updated_at, t.photo_path
+         t.priority, t.status, t.progress, t.remarks, t.delay_reason, t.updated_at, t.photo_path,
+         t.recurrence, t.recurrence_days, t.recurrence_of
   FROM tasks t
   JOIN machines m ON m.id = t.machine_id
   LEFT JOIN categories c ON c.id = t.category_id
@@ -277,6 +284,8 @@ export interface SaveResult {
   error?: string
   /** things worth saying after a successful save, e.g. a part that could not be taken */
   warnings?: string[]
+  /** when a repeating job scheduled its next occurrence, the date it will be due */
+  nextDue?: string | null
 }
 
 /**
@@ -310,6 +319,17 @@ export function saveTask(db: Db, input: TaskInput): SaveResult {
     return { ok: false, error: 'Say why the task is delayed — the reason is the useful part.' }
   }
 
+  const RECURRENCES = ['none', 'days', 'weekly', 'monthly', 'quarterly', 'yearly'] as const
+  const recurrence = RECURRENCES.includes(input.recurrence as (typeof RECURRENCES)[number])
+    ? (input.recurrence as (typeof RECURRENCES)[number])
+    : 'none'
+  const rawDays = Math.round(Number(input.recurrenceDays ?? 0) || 0)
+  if (recurrence === 'days' && (!Number.isFinite(rawDays) || rawDays < 1)) {
+    return { ok: false, error: 'Say how many days pass between repeats — at least 1.' }
+  }
+  // Clamped rather than refused: ten years is a legal repeat, ten thousand is a typo.
+  const recurrenceDays = recurrence === 'days' ? Math.min(3650, rawDays) : null
+
   const now = new Date().toISOString()
   const fields = [
     input.machineId,
@@ -326,7 +346,9 @@ export function saveTask(db: Db, input: TaskInput): SaveResult {
     progress,
     (input.remarks ?? '').trim() || null,
     (input.delayReason ?? '').trim() || null,
-    input.photoPath || null
+    input.photoPath || null,
+    recurrence,
+    recurrenceDays
   ]
 
   const warnings: string[] = []
@@ -363,6 +385,54 @@ export function saveTask(db: Db, input: TaskInput): SaveResult {
     warnings.push(...taken.warnings)
   }
 
+  /**
+   * A repeating job schedules its next occurrence when it is completed — once.
+   *
+   * The next dates come from the planned dates, not from the day it was closed: a job finished three weeks
+   * late must not drag every future occurrence three weeks late with it. The child is never spawned twice,
+   * because a job completed, reopened and completed again would otherwise double the work in the plant.
+   */
+  const scheduleNext = (taskId: number, previousStatus: string | null): string | null => {
+    if (recurrence === 'none') return null
+    if (status !== 'completed' || previousStatus === 'completed') return null
+
+    const already = db.prepare('SELECT id FROM tasks WHERE recurrence_of = ?').get(taskId)
+    if (already) return null
+
+    const next = nextOccurrence(recurrence, recurrenceDays, input.plannedStart!, input.plannedEnd!)
+    if (!next) return null
+
+    const res = db
+      .prepare(
+        `INSERT INTO tasks (machine_id, category_id, technician_id, title, description, planned_start,
+          planned_end, actual_start, actual_end, priority, status, progress, remarks, delay_reason,
+          photo_path, recurrence, recurrence_days, recurrence_of, created_at, updated_at, source)
+         VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, 'not_started', 0, NULL, NULL, NULL, ?, ?, ?, ?, ?, 'user')`
+      )
+      .run(
+        input.machineId,
+        input.categoryId ?? null,
+        input.technicianId ?? null,
+        title,
+        (input.description ?? '').trim() || null,
+        next.start,
+        next.end,
+        priority,
+        recurrence,
+        recurrenceDays,
+        taskId,
+        now,
+        now
+      )
+
+    const nextId = Number(res.lastInsertRowid)
+    const parts = partsForTask(db, taskId)
+    for (const part of parts) {
+      db.prepare('INSERT INTO task_parts (task_id, part_id, qty) VALUES (?, ?, ?)').run(nextId, part.partId, part.qty)
+    }
+    return next.start
+  }
+
   if (input.id) {
     const existing = db.prepare('SELECT id, status, machine_id FROM tasks WHERE id = ?').get(input.id) as
       | { id: number; status: string; machine_id: number }
@@ -371,20 +441,22 @@ export function saveTask(db: Db, input: TaskInput): SaveResult {
     db.prepare(
       `UPDATE tasks SET machine_id = ?, category_id = ?, technician_id = ?, title = ?, description = ?,
         planned_start = ?, planned_end = ?, actual_start = ?, actual_end = ?, priority = ?, status = ?,
-        progress = ?, remarks = ?, delay_reason = ?, photo_path = COALESCE(?, photo_path), updated_at = ?
+        progress = ?, remarks = ?, delay_reason = ?, photo_path = COALESCE(?, photo_path),
+        recurrence = ?, recurrence_days = ?, updated_at = ?
        WHERE id = ?`
     ).run(...fields, now, input.id)
     writeParts(input.id)
     consumeOnCompletion(input.id, existing.status)
-    return { ok: true, task: getTask(db, input.id) ?? undefined, warnings }
+    const nextDue = scheduleNext(input.id, existing.status)
+    return { ok: true, task: getTask(db, input.id) ?? undefined, warnings, nextDue }
   }
 
   const res = db
     .prepare(
       `INSERT INTO tasks (machine_id, category_id, technician_id, title, description, planned_start,
         planned_end, actual_start, actual_end, priority, status, progress, remarks, delay_reason,
-        photo_path, created_at, updated_at, source)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'user')`
+        photo_path, recurrence, recurrence_days, created_at, updated_at, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'user')`
     )
     .run(...fields, now, now)
 
@@ -392,8 +464,9 @@ export function saveTask(db: Db, input: TaskInput): SaveResult {
   writeParts(taskId)
   // A task created already completed is unusual but legal; its parts still come off the shelf.
   consumeOnCompletion(taskId, null)
+  const nextDue = scheduleNext(taskId, null)
 
-  return { ok: true, task: getTask(db, taskId) ?? undefined, warnings }
+  return { ok: true, task: getTask(db, taskId) ?? undefined, warnings, nextDue }
 }
 
 export function deleteTask(db: Db, id: number): { ok: boolean; error?: string } {

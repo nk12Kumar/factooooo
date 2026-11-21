@@ -53,3 +53,49 @@ export const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December'
 ]
+
+/**
+ * Add whole months, clamping to the end of the shorter month.
+ *
+ * 31 January plus one month is 28 or 29 February, not 3 March. A quarterly service planned on the 31st
+ * must not silently drift into the following month every time it lands on a short one.
+ */
+export function addMonths(iso: string, months: number): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  const target = new Date(Date.UTC(y, (m - 1) + months, 1))
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate()
+  target.setUTCDate(Math.min(d, lastDay))
+  return isoOf(target)
+}
+
+/** The next occurrence's planned dates, given a recurrence and the current planned dates. */
+export function nextOccurrence(
+  recurrence: string,
+  customDays: number | null,
+  plannedStart: string,
+  plannedEnd: string
+): { start: string; end: string } | null {
+  const span = Math.max(0, daysBetween(plannedStart, plannedEnd))
+  let start: string
+  switch (recurrence) {
+    case 'days':
+      if (!customDays || customDays < 1) return null
+      start = addDays(plannedStart, customDays)
+      break
+    case 'weekly':
+      start = addDays(plannedStart, 7)
+      break
+    case 'monthly':
+      start = addMonths(plannedStart, 1)
+      break
+    case 'quarterly':
+      start = addMonths(plannedStart, 3)
+      break
+    case 'yearly':
+      start = addMonths(plannedStart, 12)
+      break
+    default:
+      return null
+  }
+  return { start, end: addDays(start, span) }
+}

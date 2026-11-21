@@ -82,7 +82,9 @@ export interface FactoooooApi {
     dashboard: () => Promise<DashboardData>
     list: (filter?: unknown) => Promise<TaskRow[]>
     get: (id: number) => Promise<TaskRow | null>
-    save: (input: TaskInput) => Promise<{ ok: boolean; task?: TaskRow; error?: string }>
+    save: (
+      input: TaskInput
+    ) => Promise<{ ok: boolean; task?: TaskRow; error?: string; warnings?: string[]; nextDue?: string | null }>
     remove: (id: number) => Promise<{ ok: boolean; error?: string }>
     machines: () => Promise<Machine[]>
     technicians: () => Promise<Technician[]>
@@ -279,6 +281,8 @@ export interface TaskPartRow {
   enough: boolean
 }
 
+export type Recurrence = 'none' | 'days' | 'weekly' | 'monthly' | 'quarterly' | 'yearly'
+
 export interface TaskRow {
   id: number
   machineId: number
@@ -304,6 +308,12 @@ export interface TaskRow {
   updatedAt: string
   /** path inside the app's photo folder, or null */
   photoPath: string | null
+  /** how this job repeats, if it does */
+  recurrence: Recurrence
+  /** only for ('days'): the gap between occurrences */
+  recurrenceDays: number | null
+  /** the job that spawned this one, when it was created by a repeat */
+  recurrenceOf: number | null
   /** parts this task is expected to consume */
   parts: TaskPartRow[]
   /** derived: planned finish has passed and the task is not completed */
@@ -329,6 +339,8 @@ export interface TaskInput {
   parts?: { partId: number; qty: number }[]
   /** a photo the app stored, as returned by photos.pick */
   photoPath?: string | null
+  recurrence?: Recurrence
+  recurrenceDays?: number | null
 }
 
 export interface MachineLine {
