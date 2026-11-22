@@ -28,6 +28,9 @@ export interface TaskFilter {
   status?: string | null
   technicianId?: number | null
   machineId?: number | null
+  /** sort by a named column; anything unrecognised falls back to the urgency order */
+  sortBy?: string | null
+  sortDir?: 'asc' | 'desc' | null
   from?: string | null
   to?: string | null
   query?: string | null
@@ -177,9 +180,34 @@ export function listTasks(db: Db, filter: TaskFilter = {}): TaskRow[] {
     params.push(like, like, like, like)
   }
 
-  const sql = `${SELECT_BASE}${where.length ? ` WHERE ${where.join(' AND ')}` : ''}
-    ORDER BY CASE t.status WHEN 'delayed' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'not_started' THEN 2 ELSE 3 END,
+  /**
+   * Sorting is a whitelist, not string interpolation.
+   *
+   * The column comes from a query string the renderer controls, so it is mapped here to a fixed
+   * expression; anything unrecognised falls back to the urgency order rather than reaching the database.
+   */
+  const SORTS: Record<string, string> = {
+    due: 't.planned_end',
+    start: 't.planned_start',
+    machine: 'm.code',
+    title: 't.title COLLATE NOCASE',
+    technician: "COALESCE(tech.name, 'zzz')",
+    priority: "CASE t.priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END",
+    status:
+      "CASE t.status WHEN 'delayed' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'not_started' THEN 2 ELSE 3 END",
+    progress: 't.progress',
+    updated: 't.updated_at'
+  }
+  const sortColumn = filter.sortBy ? SORTS[filter.sortBy] : undefined
+  const direction = filter.sortDir === 'desc' ? 'DESC' : 'ASC'
+
+  const order = sortColumn
+    ? `ORDER BY ${sortColumn} ${direction}, t.id ${direction}`
+    : `ORDER BY CASE t.status WHEN 'delayed' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'not_started' THEN 2 ELSE 3 END,
              t.planned_end ASC, t.id ASC`
+
+  const sql = `${SELECT_BASE}${where.length ? ` WHERE ${where.join(' AND ')}` : ''}
+    ${order}`
 
   const rows = (db.prepare(sql).all(...params) as TaskDbRow[]).map((r) => toTask(r))
   return withParts(db, rows)

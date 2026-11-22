@@ -1,7 +1,7 @@
 import type { Db } from './driver'
 import { listTasks } from './tasks'
 import { daysBetween } from '../lib/dates'
-import type { MachineLine, MonthlyReport, TaskRow } from '../../shared/types'
+import type { MachineLine, MonthlyReport, TaskRow, TechnicianLine } from '../../shared/types'
 
 export type { MachineLine, MonthlyReport }
 
@@ -57,6 +57,31 @@ export function monthlyReport(db: Db, year: number, month: number): MonthlyRepor
     byMachine.set(task.machineCode, line)
   }
 
+  /**
+   * Who has to do the work.
+   *
+   * Grouped by the person on the job *now*: a job reassigned mid-month belongs to whoever has it, not to
+   * whoever it was planned for. That is the figure a supervisor can act on. Unassigned work is its own
+   * line rather than being folded into somebody's, because work with no owner is the finding.
+   */
+  const byTechnician = new Map<string, TechnicianLine>()
+  for (const task of tasks) {
+    const name = task.technicianName ?? 'Unassigned'
+    const line =
+      byTechnician.get(name) ??
+      ({ name, total: 0, completed: 0, onTime: 0, overdue: 0, open: 0, completionPct: 0 } as TechnicianLine)
+    line.total += 1
+    if (task.status === 'completed') {
+      line.completed += 1
+      if (task.actualEnd && task.actualEnd <= task.plannedEnd) line.onTime += 1
+    } else {
+      line.open += 1
+    }
+    if (task.overdue) line.overdue += 1
+    line.completionPct = Math.round((line.completed / line.total) * 1000) / 10
+    byTechnician.set(name, line)
+  }
+
   return {
     year,
     month,
@@ -74,6 +99,7 @@ export function monthlyReport(db: Db, year: number, month: number): MonthlyRepor
     late,
     avgSlipDays,
     machines: [...byMachine.values()].sort((a, b) => a.code.localeCompare(b.code)),
+    technicians: [...byTechnician.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name)),
     tasks: tasks.sort((a, b) => a.plannedEnd.localeCompare(b.plannedEnd) || a.machineCode.localeCompare(b.machineCode))
   }
 }

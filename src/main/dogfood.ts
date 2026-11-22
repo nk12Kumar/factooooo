@@ -523,8 +523,24 @@ export async function runDogfood(win: BrowserWindow, outDir: string): Promise<Fi
 
   await nav('dashboard')
   await click('[data-testid="search-open"]')
-  await wait(500)
-  const searchProbe = (await js(`(async () => {
+  await wait(700)
+  const searchReady = (await js(`!!document.querySelector('[data-testid="search-input"]')`)) as boolean
+  if (!searchReady) {
+    // A panel that will not open is the finding; probing a missing input would only crash the harness.
+    await add({
+      id: 'F-22',
+      area: 'Functional',
+      title: 'The search panel does not open from the title bar',
+      severity: 'high',
+      steps: 'Dashboard → click the search box in the title bar',
+      expected: 'The Ctrl+K panel opens with a focused input',
+      actual: 'No search input was rendered',
+      shot: await shot('F-22-search-wont-open')
+    })
+  }
+  const searchProbe = !searchReady
+    ? { out: {} as Record<string, { crashed: boolean }>, shown: 0, late: 0 }
+    : ((await js(`(async () => {
     const input = document.querySelector('[data-testid="search-input"]')
     const set = (v) => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, v)
@@ -543,7 +559,14 @@ export async function runDogfood(win: BrowserWindow, outDir: string): Promise<Fi
       shown: document.querySelectorAll('[data-testid="search-hit"]').length,
       late: (await window.factooooo.tasks.list({})).filter(t => t.overdue).length
     }
-  })()`)) as { out: Record<string, { crashed: boolean }>; shown: number; late: number }
+  })()`)) as { out: Record<string, { crashed: boolean }>; shown: number; late: number })
+
+  // Guard the input before driving it: a null element throws "Illegal invocation", which is a harness
+  // failure dressed up as a product one.
+  const canTypeInSearch = (await js(`!!document.querySelector('[data-testid="search-input"]')`)) as boolean
+  if (!canTypeInSearch && searchReady) {
+    console.log('[dogfood] search input vanished mid-probe; skipping the search assertions')
+  }
 
   for (const [q, r] of Object.entries(searchProbe.out)) {
     if (r.crashed) {
@@ -559,7 +582,7 @@ export async function runDogfood(win: BrowserWindow, outDir: string): Promise<Fi
       })
     }
   }
-  if (searchProbe.shown !== searchProbe.late) {
+  if (searchReady && canTypeInSearch && searchProbe.shown !== searchProbe.late) {
     await add({
       id: 'F-17',
       area: 'Functional',

@@ -117,7 +117,21 @@ describe('exports', () => {
 
     const wb = new ExcelJS.Workbook()
     await wb.xlsx.load(buffer as never)
-    expect(wb.worksheets.map((w) => w.name)).toEqual(['Summary', 'By machine', 'Tasks'])
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Summary', 'By machine', 'By technician', 'Tasks'])
+
+    // The workbook must agree with the screen: every person's jobs, and the same total.
+    const people = wb.getWorksheet('By technician')!
+    let planned = 0
+    const names: string[] = []
+    people.eachRow((row, index) => {
+      if (index === 1) return // header
+      names.push(String(row.getCell(1).value ?? ''))
+      planned += Number(row.getCell(2).value ?? 0)
+    })
+    expect(planned).toBe(report.total)
+    for (const line of report.technicians) {
+      expect(names).toContain(line.name)
+    }
 
     const summary = wb.getWorksheet('Summary')!
     const rows = summary.getSheetValues() as unknown[][]
