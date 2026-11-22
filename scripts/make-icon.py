@@ -7,9 +7,10 @@ import struct
 import zlib
 from pathlib import Path
 
-S = 1024  # supersampled canvas
-OUT = 256  # final size
-SS = S // OUT
+S = 2048  # supersampled canvas
+OUT_ICO = 256  # Windows icon: a single 256 px image in an ICO, the size Explorer actually asks for
+OUT_PNG = 1024  # macOS needs at least 512, and a .icns is generated from this
+SS = S // OUT_ICO
 
 BG_TOP = (18, 25, 30)
 BG_BOT = (8, 11, 13)
@@ -118,18 +119,19 @@ def render(size=S):
 
 
 def downsample(buf, src, dst):
+    step = src // dst  # box filter: average each step x step block
     out = bytearray(dst * dst * 4)
     for y in range(dst):
         for x in range(dst):
             r = g = b = a = 0
-            for sy in range(SS):
-                for sx in range(SS):
-                    i = ((y * SS + sy) * src + (x * SS + sx)) * 4
+            for sy in range(step):
+                for sx in range(step):
+                    i = ((y * step + sy) * src + (x * step + sx)) * 4
                     r += buf[i]
                     g += buf[i + 1]
                     b += buf[i + 2]
                     a += buf[i + 3]
-            n = SS * SS
+            n = step * step
             j = (y * dst + x) * 4
             out[j] = r // n
             out[j + 1] = g // n
@@ -167,14 +169,19 @@ def main():
     build.mkdir(exist_ok=True)
 
     big = render(S)
-    small = downsample(big, S, OUT)
-    png = png_bytes(small, OUT)
 
-    (build / 'icon.png').write_bytes(png)
+    # Windows: one 256 px image inside the ICO.
+    ico_png = png_bytes(downsample(big, S, OUT_ICO), OUT_ICO)
     header = struct.pack('<HHH', 0, 1, 1)
-    entry = struct.pack('<BBBBHHII', 0, 0, 0, 0, 1, 32, len(png), 22)
-    (build / 'icon.ico').write_bytes(header + entry + png)
-    print(f'icon.ico {len(png) + 22} bytes, icon.png {len(png)} bytes')
+    entry = struct.pack('<BBBBHHII', 0, 0, 0, 0, 1, 32, len(ico_png), 22)
+    (build / 'icon.ico').write_bytes(header + entry + ico_png)
+
+    # macOS: a 1024 px PNG. electron-builder refuses anything smaller than 512, and turns this into
+    # the .icns the app bundle needs.
+    mac_png = png_bytes(downsample(big, S, OUT_PNG), OUT_PNG)
+    (build / 'icon.png').write_bytes(mac_png)
+
+    print(f'icon.ico {len(ico_png) + 22} bytes, icon.png {len(mac_png)} bytes ({OUT_PNG}px)')
 
 
 if __name__ == '__main__':
