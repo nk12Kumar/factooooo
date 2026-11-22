@@ -100,7 +100,12 @@ npm install
 npm run dev          # development window with hot reload
 npm run verify       # typecheck → unit tests → build
 npm run build:win    # portable exe + installer into release/
+bash scripts/release.sh 0.17.0   # publish both files to both repos, with retries and size checks
 ```
+
+`scripts/release.sh` exists because two releases in a row lost their second upload to a DNS blip and left
+a draft that looked like success. It retries, publishes the draft, and then compares every asset's size
+against the file on disk — a release is not published until those match.
 
 Electron 44, React 19, TypeScript, `node:sqlite`. All database access happens in the main process behind
 a validated IPC boundary; the renderer runs with `contextIsolation` and no Node integration.
