@@ -68,3 +68,5 @@ const api: FactoooooApi = {
   platform: process.platform,
 }
 contextBridge.exposeInMainWorld('factooooo', api)
+// Which platform the window is on. The title bar needs it: macOS supplies its own window buttons.
+contextBridge.exposeInMainWorld('factoooooPlatform', process.platform)

@@ -54,3 +54,23 @@ nsis:
   deleteAppDataOnUninstall: false
   runAfterFinish: true
   artifactName: Factooooo-Setup-${version}-${arch}.${ext}
+
+# macOS. Built on a Mac (or a macOS CI runner): a .dmg cannot be assembled on Windows.
+# Unsigned on purpose — signing needs an Apple Developer account at $99/year. macOS will refuse the
+# first launch until the user right-clicks it and chooses Open, and the download page says so.
+mac:
+  target:
+    - target: dmg
+      arch:
+        - universal
+    - target: zip
+      arch:
+        - universal
+  category: public.app-category.business
+  icon: build/icon.png
+  # No identity configured: an unsigned build is honest about what it is.
+  identity: null
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  extendInfo:
+    NSHumanReadableCopyright: Copyright (c) 2026 Factooooo
