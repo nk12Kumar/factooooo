@@ -458,7 +458,11 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 700,
     show: false,
-    frame: false,
+    // Windows draws the whole frame and the app paints its own controls. macOS keeps its traffic lights,
+    // inset into the title bar, because a Mac window without them is a window people do not trust.
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 13, y: 14 } }
+      : { frame: false }),
     backgroundColor: '#0B0F12',
     title: 'Factooooo',
     webPreferences: {

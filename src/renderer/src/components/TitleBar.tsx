@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import { Minus, Square, Copy, X, ChevronRight, Search } from 'lucide-react'
 import { useUi } from '@/store/ui'
 
+const isMac = typeof window !== 'undefined' && (window as { factoooooPlatform?: string }).factoooooPlatform === 'darwin'
+
+/** macOS supplies its own traffic lights; drawing a second set would be wrong twice over. */
 function WindowControls() {
   const [maximized, setMaximized] = useState(false)
 
@@ -41,11 +44,13 @@ export default function TitleBar() {
   }, [])
 
   return (
-    <header className="drag-region relative z-30 flex h-10 shrink-0 items-center border-b border-line bg-void/60 pl-3 pr-0">
+    <header
+      className={`drag-region relative z-30 flex h-10 shrink-0 items-center border-b border-line bg-void/60 pr-0 ${isMac ? 'pl-[86px]' : 'pl-3'}`}
+    >
       <div className="flex items-center gap-2 text-[11px]">
         <span className="flex items-center gap-1.5 rounded border border-line/80 bg-white/[0.03] px-2 py-[3px] text-ink-dim">
           <span className="h-1.5 w-1.5 rounded-full bg-teal/80" />
-          DEMO-PLANT-01
+          LOCAL PLANT
         </span>
         <ChevronRight size={12} className="text-ink-mute/60" />
         <span className="text-ink-dim">Maintenance Management</span>
@@ -64,7 +69,7 @@ export default function TitleBar() {
 
       <div className="ml-auto flex items-center gap-3">
         <span className="num text-[11px] text-ink-mute">{now.toLocaleTimeString('en-GB')}</span>
-        <WindowControls />
+        {!isMac && <WindowControls />}
       </div>
     </header>
   )
