@@ -285,6 +285,62 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
   })
   await shot('12-tasks')
 
+  // 12b. Sorting and a date range on the task list
+  await js(`document.querySelector('[data-nav-tasks]')?.click()`)
+  await wait(900)
+  await js(`document.querySelector('[data-testid="sort-due"]')?.click()`)
+  await wait(800)
+  const sortedAsc = (await js(`(async () => {
+    const rows = [...document.querySelectorAll('[data-testid="task-row"]')]
+      .map(r => r.getAttribute('data-due') || '')
+    const expected = (await window.factooooo.tasks.list({ sortBy: 'due', sortDir: 'asc' })).map(t => t.plannedEnd)
+    return { shown: rows.length, firstOnScreen: rows[0] ?? '', firstFromDb: expected[0] ?? '', aria: document.querySelector('[data-testid="sort-due"]')?.closest('th')?.getAttribute('aria-sort') ?? '' }
+  })()`)) as { shown: number; firstOnScreen: string; firstFromDb: string; aria: string }
+
+  const sortedDesc = (await js(`(async () => {
+    document.querySelector('[data-testid="sort-due"]')?.click()
+    await new Promise(r => setTimeout(r, 700))
+    const first = document.querySelector('[data-testid="task-row"]')?.getAttribute('data-due') ?? ''
+    const expected = (await window.factooooo.tasks.list({ sortBy: 'due', sortDir: 'desc' }))[0]?.plannedEnd ?? ''
+    return { first, expected, aria: document.querySelector('[data-testid="sort-due"]')?.closest('th')?.getAttribute('aria-sort') ?? '' }
+  })()`)) as { first: string; expected: string; aria: string }
+  checks.push({
+    name: 'the task list sorts by planned date, both ways',
+    ok:
+      sortedAsc?.firstOnScreen === sortedAsc?.firstFromDb &&
+      sortedDesc?.first === sortedDesc?.expected &&
+      sortedDesc?.first !== sortedAsc?.firstOnScreen &&
+      sortedAsc?.aria === 'ascending' &&
+      sortedDesc?.aria === 'descending',
+    detail: `asc "${sortedAsc?.firstOnScreen}" → desc "${sortedDesc?.first}", aria ${sortedAsc?.aria}/${sortedDesc?.aria}`
+  })
+
+  const ranged = (await js(`(async () => {
+    const all = await window.factooooo.tasks.list({})
+    const target = all[Math.floor(all.length / 2)]
+    const set = (sel, v) => {
+      const el = document.querySelector(sel)
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+      el.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    set('[data-testid="filter-from"]', target.plannedStart)
+    set('[data-testid="filter-to"]', target.plannedEnd)
+    await new Promise(r => setTimeout(r, 900))
+    const shown = document.querySelectorAll('[data-testid="task-row"]').length
+    const expected = (await window.factooooo.tasks.list({ from: target.plannedStart, to: target.plannedEnd })).length
+    const clear = !!document.querySelector('[data-testid="filter-clear"]')
+    document.querySelector('[data-testid="filter-clear"]')?.click()
+    await new Promise(r => setTimeout(r, 900))
+    const back = document.querySelectorAll('[data-testid="task-row"]').length
+    return { shown, expected, clear, back, total: all.length }
+  })()`)) as { shown: number; expected: number; clear: boolean; back: number; total: number }
+  checks.push({
+    name: 'a date range narrows the list, and clearing restores it',
+    ok: ranged?.shown === ranged?.expected && ranged?.clear === true && ranged?.back === ranged?.total,
+    detail: `${ranged?.shown} of ${ranged?.expected} in range, ${ranged?.back} after clearing (${ranged?.total} total)`
+  })
+
   // 13. Calendar: a real month, with the day's work underneath it
   await js(`document.querySelector('[data-nav-calendar]')?.click()`)
   await wait(900)
@@ -367,6 +423,21 @@ export async function runSelfTest(win: BrowserWindow, outDir: string): Promise<C
     detail: `${exported?.pdf?.bytes} bytes${exported?.pdf?.error ? ` (${exported.pdf.error})` : ''}`
   })
   await shot('14-reports')
+
+  // 14b. The report says who is carrying the work
+  const byPerson = (await js(`(async () => {
+    const rows = document.querySelectorAll('[data-testid="report-technician-row"]').length
+    const now = new Date()
+    const report = await window.factooooo.report.month(now.getUTCFullYear(), now.getUTCMonth())
+    const planned = [...document.querySelectorAll('[data-testid="report-technician-row"]')]
+      .reduce((sum, row) => sum + Number(row.children[1]?.textContent?.trim() || 0), 0)
+    return { rows, expected: report.technicians.length, planned, total: report.total }
+  })()`)) as { rows: number; expected: number; planned: number; total: number }
+  checks.push({
+    name: 'the report groups the month by technician, and the figures add up',
+    ok: byPerson?.rows === byPerson?.expected && byPerson?.planned === byPerson?.total && byPerson!.rows > 0,
+    detail: `${byPerson?.rows} of ${byPerson?.expected} people, ${byPerson?.planned} of ${byPerson?.total} jobs accounted for`
+  })
 
   // 15. Settings: the lists everything depends on, and the refusal that protects history
   await js(`document.querySelector('[data-nav-settings]')?.click()`)

@@ -38,6 +38,21 @@ export function buildReportHtml(report: MonthlyReport, technician: string): stri
     )
     .join('')
 
+  const technicianRows = report.technicians
+    .map(
+      (t) => `
+      <tr>
+        <td>${esc(t.name)}</td>
+        <td class="num">${t.total}</td>
+        <td class="num">${t.completed}</td>
+        <td class="num">${t.onTime}</td>
+        <td class="num">${t.overdue}</td>
+        <td class="num">${t.open}</td>
+        <td class="num">${t.completionPct}%</td>
+      </tr>`
+    )
+    .join('')
+
   const machineRows = report.machines
     .map(
       (m) => `
@@ -97,6 +112,12 @@ export function buildReportHtml(report: MonthlyReport, technician: string): stri
   <table>
     <thead><tr><th>Machine</th><th>Name</th><th>Planned</th><th>Completed</th><th>Overdue</th><th>Completion</th></tr></thead>
     <tbody>${machineRows || '<tr><td colspan="6">No machines in this month.</td></tr>'}</tbody>
+  </table>
+
+  <h2>Who is carrying the work, by technician</h2>
+  <table>
+    <thead><tr><th>Technician</th><th>Planned</th><th>Completed</th><th>On time</th><th>Overdue</th><th>Open</th><th>Completion</th></tr></thead>
+    <tbody>${technicianRows || '<tr><td colspan="7">No work assigned in this month.</td></tr>'}</tbody>
   </table>
 
   <h2>Tasks</h2>
@@ -177,6 +198,30 @@ export async function buildWorkbook(report: MonthlyReport, technician: string): 
     }))
   )
   styleHeaderRow(machines)
+
+  const people = wb.addWorksheet('By technician')
+  people.columns = [
+    { header: 'Technician', key: 'name', width: 22 },
+    { header: 'Planned', key: 'total', width: 10 },
+    { header: 'Completed', key: 'completed', width: 12 },
+    { header: 'On time', key: 'onTime', width: 10 },
+    { header: 'Overdue', key: 'overdue', width: 10 },
+    { header: 'Still open', key: 'open', width: 12 },
+    { header: 'Completion %', key: 'pct', width: 14 }
+  ]
+  people.addRows(
+    report.technicians.map((t) => ({
+      name: t.name,
+      total: t.total,
+      completed: t.completed,
+      onTime: t.onTime,
+      overdue: t.overdue,
+      open: t.open,
+      pct: t.completionPct
+    }))
+  )
+  styleHeaderRow(people)
+  people.autoFilter = { from: 'A1', to: 'G1' }
 
   const tasks = wb.addWorksheet('Tasks')
   tasks.columns = [

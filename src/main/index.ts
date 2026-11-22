@@ -239,7 +239,9 @@ function registerIpc() {
       machineId: raw.machineId === undefined || raw.machineId === null ? null : intArg(raw.machineId, 'machineId', { min: 1 }),
       from: optionalStringArg(raw.from, 'from', 10),
       to: optionalStringArg(raw.to, 'to', 10),
-      query: optionalStringArg(raw.query, 'query', 80)
+      query: optionalStringArg(raw.query, 'query', 80),
+      sortBy: optionalStringArg(raw.sortBy, 'sortBy', 24),
+      sortDir: raw.sortDir === 'desc' ? 'desc' : raw.sortDir === 'asc' ? 'asc' : null
     }
     return listTasks(db(), clean)
   })

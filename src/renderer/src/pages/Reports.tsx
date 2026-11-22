@@ -192,6 +192,52 @@ export default function Reports() {
             </table>
           </section>
 
+          <section className="mt-4 rounded-xl bg-white ring-1 ring-slate-200" data-testid="report-technicians">
+            <div className="flex items-baseline justify-between border-b border-slate-200 px-4 py-2.5">
+              <h2 className="text-[13px] font-semibold text-slate-900">Who is carrying the work</h2>
+              <span className="text-[10.5px] text-slate-500">Grouped by the person on the job now</span>
+            </div>
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="bg-slate-50">
+                  {['Technician', 'Planned', 'Completed', 'On time', 'Overdue', 'Open', 'Completion'].map((h) => (
+                    <th key={h} scope="col" className="px-4 py-2 text-[9.5px] font-semibold uppercase tracking-[0.11em] text-slate-500">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {report.technicians.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-6 text-center text-[12px] text-slate-500">
+                      No work was assigned in this month.
+                    </td>
+                  </tr>
+                ) : (
+                  report.technicians.map((t) => (
+                    <tr key={t.name} data-testid="report-technician-row" className="border-t border-slate-100">
+                      <td className="px-4 py-2 text-[12px] font-medium text-slate-800">{t.name}</td>
+                      <td className="num px-4 py-2 text-[11.5px] text-slate-600">{t.total}</td>
+                      <td className="num px-4 py-2 text-[11.5px] text-emerald-700">{t.completed}</td>
+                      <td className="num px-4 py-2 text-[11.5px] text-slate-600">{t.onTime}</td>
+                      <td className={`num px-4 py-2 text-[11.5px] ${t.overdue ? 'text-red-700' : 'text-slate-500'}`}>{t.overdue}</td>
+                      <td className="num px-4 py-2 text-[11.5px] text-slate-600">{t.open}</td>
+                      <td className="px-4 py-2">
+                        <div className="flex items-center gap-2">
+                          <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-200">
+                            <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.max(2, t.completionPct)}%` }} />
+                          </div>
+                          <span className="num text-[10.5px] text-slate-500">{t.completionPct}%</span>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </section>
+
           <section className="mt-4 rounded-xl bg-white ring-1 ring-slate-200">
             <div className="flex items-baseline justify-between border-b border-slate-200 px-4 py-2.5">
               <h2 className="text-[13px] font-semibold text-slate-900">Tasks planned to finish in {report.label}</h2>

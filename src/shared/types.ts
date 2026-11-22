@@ -352,6 +352,17 @@ export interface MachineLine {
   completionPct: number
 }
 
+export interface TechnicianLine {
+  name: string
+  /** jobs on their list this month */
+  total: number
+  completed: number
+  onTime: number
+  overdue: number
+  open: number
+  completionPct: number
+}
+
 export interface MonthlyReport {
   year: number
   month: number
@@ -369,6 +380,8 @@ export interface MonthlyReport {
   late: number
   avgSlipDays: number
   machines: MachineLine[]
+  /** the same month, grouped by the person who has to do it */
+  technicians: TechnicianLine[]
   tasks: TaskRow[]
 }
 

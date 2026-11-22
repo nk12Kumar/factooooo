@@ -488,6 +488,11 @@ export default function Tasks({
   const [editing, setEditing] = useState<TaskInput | null>(null)
   const [deleting, setDeleting] = useState<TaskRow | null>(null)
   const [message, setMessage] = useState<string | null>(null)
+  // Sort is a whitelist key, not a column name: the database decides what it means.
+  const [sortBy, setSortBy] = useState<string | null>(null)
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -496,7 +501,11 @@ export default function Tasks({
         status: status || null,
         technicianId: technicianId ? Number(technicianId) : null,
         machineId: machineId ? Number(machineId) : null,
-        query: query.trim() || null
+        query: query.trim() || null,
+        from: from || null,
+        to: to || null,
+        sortBy,
+        sortDir
       })
       setTasks(list)
       setError(null)
@@ -505,7 +514,7 @@ export default function Tasks({
     } finally {
       setLoading(false)
     }
-  }, [status, technicianId, machineId, query])
+  }, [status, technicianId, machineId, query, from, to, sortBy, sortDir])
 
   // A task chosen from Ctrl+K opens straight into its form. `pickAt` makes choosing the same task twice
   // work again, because the id alone does not change.
@@ -629,6 +638,40 @@ export default function Tasks({
               </option>
             ))}
         </select>
+        <label className="flex items-center gap-1 text-[11.5px] text-slate-600">
+          <span className="hidden lg:inline">Planned</span>
+          <input
+            type="date"
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
+            data-testid="filter-from"
+            title="Show work planned on or after this date"
+            className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[12px] text-slate-700"
+          />
+          <span className="text-slate-400">→</span>
+          <input
+            type="date"
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+            data-testid="filter-to"
+            title="Show work planned on or before this date"
+            className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[12px] text-slate-700"
+          />
+        </label>
+        {(from || to || sortBy) && (
+          <button
+            onClick={() => {
+              setFrom('')
+              setTo('')
+              setSortBy(null)
+              setSortDir('asc')
+            }}
+            data-testid="filter-clear"
+            className="rounded-md border border-slate-300 px-2 py-1.5 text-[11.5px] text-slate-600 hover:bg-slate-50"
+          >
+            Clear
+          </button>
+        )}
         <select
           value={machineId}
           onChange={(e) => setMachineId(e.target.value)}
@@ -672,13 +715,46 @@ export default function Tasks({
           <caption className="sr-only">Maintenance tasks with planned and actual dates</caption>
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50">
-              {['Machine', 'Task', 'Technician', 'Planned', 'Actual', 'Progress', 'Priority', 'Status', ''].map((h, i) => (
+              {(
+                [
+                  ['Machine', 'machine'],
+                  ['Task', 'title'],
+                  ['Technician', 'technician'],
+                  ['Planned', 'due'],
+                  ['Actual', null],
+                  ['Progress', 'progress'],
+                  ['Priority', 'priority'],
+                  ['Status', 'status'],
+                  ['', null]
+                ] as [string, string | null][]
+              ).map(([h, key]) => (
                 <th
-                  key={h || `col-${i}`}
+                  key={h || 'actions'}
                   scope="col"
                   className="whitespace-nowrap px-3 py-2 text-[9.5px] font-semibold uppercase tracking-[0.11em] text-slate-500"
+                  aria-sort={key && sortBy === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
                 >
-                  {h}
+                  {key ? (
+                    <button
+                      onClick={() => {
+                        if (sortBy === key) setSortDir(sortDir === 'asc' ? 'desc' : 'asc')
+                        else {
+                          setSortBy(key)
+                          setSortDir('asc')
+                        }
+                      }}
+                      data-testid={`sort-${key}`}
+                      title={`Sort by ${h.toLowerCase()}`}
+                      className="flex items-center gap-1 uppercase tracking-[0.11em] hover:text-slate-800"
+                    >
+                      {h}
+                      <span className={sortBy === key ? 'text-sky-600' : 'text-slate-300'}>
+                        {sortBy === key && sortDir === 'desc' ? '▼' : '▲'}
+                      </span>
+                    </button>
+                  ) : (
+                    h
+                  )}
                 </th>
               ))}
             </tr>
@@ -702,6 +778,7 @@ export default function Tasks({
                 <tr
                   key={task.id}
                   data-testid="task-row"
+                  data-due={task.plannedEnd}
                   className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/70"
                 >
                   <td className="num whitespace-nowrap px-3 py-2.5 text-[11.5px] font-semibold text-slate-800">
