@@ -200,26 +200,7 @@ export async function runDogfood(win: BrowserWindow, outDir: string): Promise<Fi
         await setField('[data-testid="task-field-delay"]', '')
       }
     },
-    {
-      id: 'F-07',
-      title: 'A stored task has progress outside 0–100',
-      expect: /progress|between|100/i,
-      fill: async () => {
-        // The control is a slider; this forces an impossible value straight past it. Either the form
-        // refuses, or the value is clamped on the way in — what must never happen is 150 being stored.
-        await common('Dogfood progress out of range')
-        await setField('[data-testid="task-field-status"]', 'in_progress')
-        await setField('[data-testid="task-field-progress"]', '150')
-      },
-      verify: async () => {
-        const stored = (await js(`(async () => {
-          const t = (await window.factooooo.tasks.list({})).find(x => x.title === 'Dogfood progress out of range')
-          return t ? t.progress : null
-        })()`)) as number | null
-        return stored === null || (stored >= 0 && stored <= 100)
-      }
-    }
-  ]
+]
 
   await nav('tasks')
   for (const c of cases) {
@@ -668,6 +649,255 @@ export async function runDogfood(win: BrowserWindow, outDir: string): Promise<Fi
   }
   win.setContentSize(w, h)
   await wait(600)
+
+  step = 'progress guard'
+  const progressGuard = (await js(`(async () => {
+    const machines = await window.factooooo.tasks.machines()
+    const saved = await window.factooooo.tasks.save({
+      machineId: machines[0].id,
+      title: 'Dogfood progress guard',
+      plannedStart: '2026-11-01',
+      plannedEnd: '2026-11-05',
+      priority: 'medium',
+      status: 'in_progress',
+      progress: 150
+    })
+    const stored = (await window.factooooo.tasks.list({})).find(t => t.title === 'Dogfood progress guard')
+    const value = stored ? stored.progress : null
+    for (const t of (await window.factooooo.tasks.list({})).filter(x => x.title === 'Dogfood progress guard')) {
+      await window.factooooo.tasks.remove(t.id)
+    }
+    return { ok: saved.ok, error: saved.error ?? null, stored: value }
+  })()`)) as { ok: boolean; error: string | null; stored: number | null }
+
+  const progressSafe = progressGuard?.stored === null || (progressGuard!.stored! >= 0 && progressGuard!.stored! <= 100)
+  console.log(
+    `[dogfood] progress guard: save ${progressGuard?.ok ? 'accepted' : 'refused'}${progressGuard?.stored === null ? '' : `, stored ${progressGuard?.stored}`}`
+  )
+  if (!progressSafe) {
+    await add({
+      id: 'F-07',
+      area: 'Functional',
+      title: 'A task can be stored with progress outside 0-100',
+      severity: 'high',
+      steps: 'Save a task through the API with progress 150',
+      expected: 'Refused, or clamped to 100 before storage',
+      actual: `Stored ${progressGuard?.stored}`,
+      shot: await shot('F-07-progress-guard')
+    })
+  }
+
+  /* ---- 12b. sorting, date ranges and repeats: the features added last */
+
+  step = 'sorting'
+  await nav('tasks')
+  const sortProbe = (await js(`(async () => {
+    const ids = ['title','machine','technician','due','progress','priority','status']
+    const out = {}
+    for (const id of ids) {
+      const btn = document.querySelector('[data-testid="sort-' + id + '"]')
+      if (!btn) { out[id] = 'missing'; continue }
+      btn.click()
+      await new Promise(r => setTimeout(r, 450))
+      const first = document.querySelector('[data-testid="task-row"]')?.getAttribute('data-task-id') ?? ''
+      const aria = btn.closest('th')?.getAttribute('aria-sort') ?? ''
+      btn.click()
+      await new Promise(r => setTimeout(r, 450))
+      const second = document.querySelector('[data-testid="task-row"]')?.getAttribute('data-task-id') ?? ''
+      out[id] = { aria, changed: first !== second }
+    }
+    return out
+  })()`)) as Record<string, { aria: string; changed: boolean } | string>
+
+  console.log(
+    `[dogfood] sorting: ${Object.values(sortProbe).filter((r) => typeof r !== 'string' && r.changed).length} of ${
+      Object.keys(sortProbe).length
+    } columns reordered on the second click`
+  )
+  for (const [id, result] of Object.entries(sortProbe)) {
+    if (typeof result === 'string') {
+      await add({
+        id: 'F-30',
+        area: 'Functional',
+        title: `The list cannot be sorted by ${id}`,
+        severity: 'medium',
+        steps: `Tasks -> click the ${id} column header`,
+        expected: 'The list sorts',
+        actual: 'No sort control was rendered for that column',
+        shot: await shot('F-30-sort-missing')
+      })
+      continue
+    }
+    if (!result.changed) {
+      await add({
+        id: `F-31-${id}`,
+        area: 'Functional',
+        title: `Sorting by ${id} does not change the order`,
+        severity: 'high',
+        steps: `Tasks -> click the ${id} header twice`,
+        expected: 'Ascending, then descending - the rows move',
+        actual: `The first row stayed the same (aria-sort ${result.aria || 'unset'})`,
+        shot: await shot(`F-31-sort-${id}`)
+      })
+    }
+  }
+
+  step = 'date range'
+  const rangeProbe = (await js(`(async () => {
+    const set = (sel, v) => {
+      const el = document.querySelector(sel)
+      if (!el) return false
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+      el.dispatchEvent(new Event('change', { bubbles: true }))
+      return true
+    }
+    const count = () => document.querySelectorAll('[data-testid="task-row"]').length
+    const total = count()
+    set('[data-testid="filter-from"]', '2030-01-01')
+    set('[data-testid="filter-to"]', '2030-01-02')
+    await new Promise(r => setTimeout(r, 800))
+    const empty = count()
+    set('[data-testid="filter-from"]', '2026-12-31')
+    set('[data-testid="filter-to"]', '2026-01-01')
+    await new Promise(r => setTimeout(r, 800))
+    const reversed = count()
+    const alive = !!document.querySelector('[data-testid="tasks-page"]')
+    document.querySelector('[data-testid="filter-clear"]')?.click()
+    await new Promise(r => setTimeout(r, 800))
+    return { total, empty, reversed, alive, after: count() }
+  })()`)) as { total: number; empty: number; reversed: number; alive: boolean; after: number }
+
+  console.log(
+    `[dogfood] date range: ${rangeProbe?.total} rows -> ${rangeProbe?.empty} (impossible range) -> ${rangeProbe?.reversed} (backwards) -> ${rangeProbe?.after} after clearing`
+  )
+  if (rangeProbe?.empty !== 0) {
+    await add({
+      id: 'F-32',
+      area: 'Functional',
+      title: 'A date range that matches nothing still lists work',
+      severity: 'high',
+      steps: 'Tasks -> set a planned range in 2030, where nothing is planned',
+      expected: 'An empty list',
+      actual: `${rangeProbe?.empty} rows still shown`,
+      shot: await shot('F-32-range-ignored')
+    })
+  }
+  if (rangeProbe?.reversed !== 0) {
+    await add({
+      id: 'F-33',
+      area: 'Functional',
+      title: 'A backwards date range returns rows instead of nothing',
+      severity: 'medium',
+      steps: 'Tasks -> from 2026-12-31 to 2026-01-01',
+      expected: 'No rows: the range is impossible',
+      actual: `${rangeProbe?.reversed} rows`,
+      shot: await shot('F-33-range-reversed')
+    })
+  }
+  if (!rangeProbe?.alive || rangeProbe?.after !== rangeProbe?.total) {
+    await add({
+      id: 'F-34',
+      area: 'Functional',
+      title: 'Clearing the date range does not restore the full list',
+      severity: 'high',
+      steps: 'Tasks -> set a range, then press Clear',
+      expected: 'Every task is shown again',
+      actual: `${rangeProbe?.after} of ${rangeProbe?.total} rows after clearing (page alive: ${rangeProbe?.alive})`,
+      shot: await shot('F-34-range-clear')
+    })
+  }
+
+  step = 'repeats'
+  await nav('tasks')
+  const repeatProbe = (await js(`(async () => {
+    const set = (sel, v) => {
+      const el = document.querySelector(sel)
+      if (!el) return false
+      const proto = el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+      el.dispatchEvent(new Event('change', { bubbles: true }))
+      return true
+    }
+    document.querySelector('[data-testid="task-new"]')?.click()
+    await new Promise(r => setTimeout(r, 600))
+    const machine = [...document.querySelectorAll('[data-testid="task-field-machine"] option')].find(o => o.value)
+    if (machine) set('[data-testid="task-field-machine"]', machine.value)
+    set('[data-testid="task-field-title"]', 'Dogfood repeat probe')
+    set('[data-testid="task-field-planned-start"]', '2026-11-02')
+    set('[data-testid="task-field-planned-end"]', '2026-11-04')
+    set('[data-testid="task-field-recurrence"]', 'days')
+    await new Promise(r => setTimeout(r, 300))
+    const hasDays = !!document.querySelector('[data-testid="task-field-recurrence-days"]')
+    set('[data-testid="task-field-recurrence-days"]', '0')
+    document.querySelector('[data-testid="task-save"]')?.click()
+    await new Promise(r => setTimeout(r, 900))
+    const message = document.querySelector('[data-testid="task-error"]')?.textContent?.trim() ?? ''
+    const created = (await window.factooooo.tasks.list({})).filter(t => t.title === 'Dogfood repeat probe').length
+    return { hasDays, message, created }
+  })()`)) as { hasDays: boolean; message: string; created: number }
+
+  console.log(
+    `[dogfood] repeats: interval field ${repeatProbe?.hasDays ? 'present' : 'MISSING'}, zero-day save ${
+      repeatProbe?.created ? 'ACCEPTED' : 'refused'
+    }${repeatProbe?.message ? ` ("${repeatProbe.message.slice(0, 60)}")` : ''}`
+  )
+  if (!repeatProbe?.hasDays) {
+    await add({
+      id: 'F-35',
+      area: 'Functional',
+      title: 'Choosing "every few days" gives nowhere to enter the number',
+      severity: 'high',
+      steps: 'Tasks -> New task -> Repeats: Every ... days',
+      expected: 'A number field appears',
+      actual: 'No interval field was rendered',
+      shot: await shot('F-35-repeat-no-days')
+    })
+  }
+  if (repeatProbe?.created > 0) {
+    await add({
+      id: 'F-36',
+      area: 'Functional',
+      title: 'A repeat of every 0 days is accepted',
+      severity: 'medium',
+      steps: 'New task with Repeats = Every ... days, interval 0, Save',
+      expected: 'Refused with a message naming a sensible minimum',
+      actual: `Saved anyway ("${repeatProbe.message || 'no message'}")`,
+      shot: await shot('F-36-repeat-zero')
+    })
+  }
+  await js(`(async () => {
+    for (const t of (await window.factooooo.tasks.list({})).filter(x => x.title === 'Dogfood repeat probe')) {
+      await window.factooooo.tasks.remove(t.id)
+    }
+    return true
+  })()`)
+  await wait(600)
+
+  step = 'technician report'
+  await nav('reports')
+  const technicianReport = (await js(`(async () => {
+    const rows = document.querySelectorAll('[data-testid="report-technician-row"]').length
+    const now = new Date()
+    const report = await window.factooooo.report.month(now.getUTCFullYear(), now.getUTCMonth())
+    return { rows, expected: report.technicians.length }
+  })()`)) as { rows: number; expected: number }
+  console.log(
+    `[dogfood] technician report: ${technicianReport?.rows} rows for ${technicianReport?.expected} people`
+  )
+  if (technicianReport?.rows !== technicianReport?.expected) {
+    await add({
+      id: 'F-37',
+      area: 'Functional',
+      title: 'The technician section of the report does not match the data',
+      severity: 'high',
+      steps: 'Reports -> look at Who is carrying the work',
+      expected: 'One row per technician in the month',
+      actual: `${technicianReport?.rows} rows for ${technicianReport?.expected} people`,
+      shot: await shot('F-37-technician-report')
+    })
+  }
 
   /* ---- 13. keyboard focus */
   step = 'keyboard focus'

@@ -779,6 +779,7 @@ export default function Tasks({
                   key={task.id}
                   data-testid="task-row"
                   data-due={task.plannedEnd}
+                  data-task-id={task.id}
                   className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/70"
                 >
                   <td className="num whitespace-nowrap px-3 py-2.5 text-[11.5px] font-semibold text-slate-800">
