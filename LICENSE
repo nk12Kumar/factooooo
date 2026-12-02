@@ -1,8 +1,9 @@
-Copyright (c) 2026 Factooooo. All rights reserved.
+Copyright (c) 2026 Neeraj Kumar Neelamegam. All rights reserved.
 
-This repository is private and proprietary. No licence is granted to copy, modify,
-distribute, sublicense or use this software, in source or binary form, without the
-prior written permission of the copyright holder.
+Source-available, not open source. The source is published so the work can be read and
+evaluated. No licence is granted to copy, modify, distribute, sublicense or use this
+software, in source or binary form, without the prior written permission of the
+copyright holder.
 
 Third-party components remain under their own licences, including Electron (MIT),
 React (MIT), Vite (MIT), Tailwind CSS (MIT), Zustand (MIT) and lucide (ISC).
