@@ -123,3 +123,9 @@ docs/qa/         exploratory test reports
 Decisions worth knowing: `node:sqlite` instead of a native module (no MSVC toolchain), overdue derived
 rather than stored, master-data deletes refused while rows still reference them, and self-tests running
 against a throwaway database so a test can never damage real records.
+
+## Licence
+
+Source-available, not open source: the code is published so the work can be read and evaluated, but no
+right is granted to copy, modify, distribute or reuse it. See [LICENSE](LICENSE) for the exact terms.
+Third-party components keep their own licences (Electron, React, Vite, Tailwind CSS, Zustand, lucide).
